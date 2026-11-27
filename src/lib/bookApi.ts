@@ -1,0 +1,1013 @@
+import type { Book } from "./types";
+import { pickCopyrightSafeBackdrop } from "./coversAndSynopsis";
+
+const GRADIENTS = [
+  "from-amber-700 via-orange-800 to-stone-900",
+  "from-emerald-700 via-teal-900 to-slate-950",
+  "from-indigo-700 via-slate-900 to-zinc-950",
+  "from-rose-800 via-stone-900 to-neutral-950",
+  "from-sky-700 via-blue-900 to-slate-950",
+  "from-violet-700 via-purple-900 to-stone-950",
+];
+
+function pickGradient(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  }
+  return GRADIENTS[Math.abs(hash) % GRADIENTS.length];
+}
+
+export function containsHebrew(text: string): boolean {
+  return /[\u0590-\u05FF]/.test(text);
+}
+
+/**
+ * Normalizes Hebrew text for forgiving matching:
+ * - strips punctuation & hyphens ("בית-הספר" -> "בית הספר")
+ * - collapses Hebrew double-yod/vav spelling variations ("מינייה" == "מיניה", "הייל" == "היל")
+ * - strips common Hebrew single-letter prefixes (ה, ו, ב, ל, מ, ש) on words >= 3 chars
+ */
+export function normalizeHebrewText(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\u0591-\u05C7]/g, "") // strip niqqud
+    .replace(/["'״׳.,\-:;!?()־/]/g, " ")
+    .replace(/יי/g, "י")
+    .replace(/וו/g, "ו")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) =>
+      word.length >= 3 && /^[הובלמש]/.test(word) ? word.slice(1) : word
+    )
+    .join(" ");
+}
+
+/**
+ * Maps Hebrew word to a phonetic skeleton so common Hebrew homophone typos match:
+ * ט<->ת, כ/ך/ח<->ק, א<->ע, ס<->ש, final letters, double י/ו.
+ * Example: "התרמפיסת" -> "טרמפיסט" (exact phonetic match with "הטרמפיסט"!)
+ */
+export function phoneticHebrew(word: string): string {
+  return word
+    .replace(/ך/g, "כ")
+    .replace(/ם/g, "מ")
+    .replace(/ן/g, "נ")
+    .replace(/ף/g, "פ")
+    .replace(/ץ/g, "צ")
+    .replace(/ת/g, "ט")
+    .replace(/[קח]/g, "כ")
+    .replace(/ע/g, "א")
+    .replace(/ש/g, "ס")
+    .replace(/יי/g, "י")
+    .replace(/וו/g, "ו");
+}
+
+function editDistance(a: string, b: string, maxDist = 2): number {
+  if (a === b) return 0;
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > maxDist) return maxDist + 1;
+
+  let prev = new Array<number>(lb + 1);
+  let curr = new Array<number>(lb + 1);
+  for (let j = 0; j <= lb; j++) prev[j] = j;
+
+  for (let i = 1; i <= la; i++) {
+    curr[0] = i;
+    let rowMin = curr[0];
+    for (let j = 1; j <= lb; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+      if (curr[j] < rowMin) rowMin = curr[j];
+    }
+    if (rowMin > maxDist) return maxDist + 1;
+    [prev, curr] = [curr, prev];
+  }
+  return prev[lb];
+}
+
+function tokenMatchesHaystack(
+  token: string,
+  haystackWords: string[],
+  fullHaystack: string
+): boolean {
+  if (fullHaystack.includes(token)) return true;
+  const phToken = phoneticHebrew(token);
+  if (phToken.length >= 3 && phoneticHebrew(fullHaystack).includes(phToken)) {
+    return true;
+  }
+  if (token.length < 4) return false;
+  const maxAllowed = token.length >= 6 ? 2 : 1;
+  return haystackWords.some((w) => {
+    if (w.startsWith(token)) return true;
+    const phW = phoneticHebrew(w);
+    if (phW.startsWith(phToken)) return true;
+    if (phW.length >= 4 && editDistance(phToken, phW, maxAllowed) <= maxAllowed) {
+      return true;
+    }
+    return false;
+  });
+}
+
+/**
+ * Automatic Hebrew spell-correction using Wikipedia's Hebrew search suggestion engine.
+ * Example: "מדריך הטרפיסת" -> "מדריך הטרמפיסט"
+ */
+export async function suggestHebrewSpelling(query: string): Promise<string | null> {
+  const trimmed = query.trim();
+  if (!trimmed || !containsHebrew(trimmed) || trimmed.length < 3) return null;
+  try {
+    const url = `https://he.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+      trimmed
+    )}&srinfo=suggestion&srlimit=1&format=json`;
+    const res = await fetch(url, {
+      headers: { "User-Agent": "SimaniyaBookApp/1.0" },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      query?: { searchinfo?: { suggestion?: string } };
+    };
+    const suggestion = data.query?.searchinfo?.suggestion?.trim();
+    if (!suggestion) return null;
+    if (normalizeHebrewText(suggestion) === normalizeHebrewText(trimmed)) {
+      return null;
+    }
+    return suggestion;
+  } catch {
+    return null;
+  }
+}
+
+export function scoreSearchRelevance(book: Book, query: string): number {
+  const trimmed = query.trim();
+  if (!trimmed) return 0;
+
+  const normQ = normalizeHebrewText(trimmed);
+  const normTitle = normalizeHebrewText(book.title);
+  const normAuthor = normalizeHebrewText(book.author);
+  const qTokens = normQ.split(" ").filter(Boolean);
+  const titleWords = normTitle.split(" ").filter(Boolean);
+  const authorWords = normAuthor.split(" ").filter(Boolean);
+
+  let score = 0;
+
+  if (normTitle === normQ) {
+    score += 1000;
+  } else if (normTitle.startsWith(normQ)) {
+    score += 680;
+  } else if (normTitle.includes(normQ)) {
+    score += 500;
+  }
+
+  if (qTokens.length > 0) {
+    const matchedInTitle = qTokens.filter((t) =>
+      tokenMatchesHaystack(t, titleWords, normTitle)
+    ).length;
+    if (matchedInTitle === qTokens.length) {
+      score += 360;
+    } else {
+      score += matchedInTitle * 85;
+    }
+
+    const matchedInAuthor = qTokens.filter((t) =>
+      tokenMatchesHaystack(t, authorWords, normAuthor)
+    ).length;
+    if (matchedInAuthor === qTokens.length && normAuthor !== "מחבר לא ידוע") {
+      score += 240;
+    } else {
+      score += matchedInAuthor * 60;
+    }
+  }
+
+  // Quality & book-ness signals (demotes archival photos / missing author records)
+  if (book.author === "מחבר לא ידוע" || !book.author.trim()) {
+    score -= 140;
+  }
+  if (book.title.length > 75) {
+    score -= 60;
+  }
+  if (
+    book.coverUrl &&
+    !book.coverUrl.includes("rosetta.nli.org.il") &&
+    !book.coverUrl.includes("#cc-backdrop")
+  ) {
+    score += 35;
+  }
+  if (containsHebrew(trimmed) && containsHebrew(book.title)) {
+    score += 60;
+  }
+
+  return score;
+}
+
+export function matchesBookQuery(book: Book, query: string): boolean {
+  const trimmed = query.trim();
+  if (!trimmed) return true;
+
+  const lower = trimmed.toLowerCase();
+  const directMatch =
+    book.title.toLowerCase().includes(lower) ||
+    book.author.toLowerCase().includes(lower) ||
+    book.genres.some((g) => g.toLowerCase().includes(lower)) ||
+    book.tags.some((t) => t.toLowerCase().includes(lower));
+
+  if (directMatch) return true;
+
+  const normQueryTokens = normalizeHebrewText(trimmed).split(" ").filter(Boolean);
+  if (normQueryTokens.length === 0) return true;
+
+  const haystack = normalizeHebrewText(
+    `${book.title} ${book.author} ${book.genres.join(" ")} ${book.tags.join(" ")}`
+  );
+  const haystackWords = haystack.split(" ").filter(Boolean);
+
+  const matchedCount = normQueryTokens.filter((tok) =>
+    tokenMatchesHaystack(tok, haystackWords, haystack)
+  ).length;
+
+  // Require all tokens for 1-2 word queries, or >= 65% of tokens for 3+ word queries
+  const required =
+    normQueryTokens.length <= 2
+      ? normQueryTokens.length
+      : Math.ceil(normQueryTokens.length * 0.65);
+
+  return matchedCount >= required;
+}
+
+function mapCategoryToHebrewGenres(
+  categories: string[] = [],
+  fallbackGenre?: string,
+  titleHint?: string
+): string[] {
+  const joined = `${categories.join(" ")} ${titleHint || ""}`.toLowerCase();
+  const genres = new Set<string>();
+
+  if (
+    joined.includes("science fiction") ||
+    joined.includes("sci-fi") ||
+    joined.includes("מדע בדיוני") ||
+    joined.includes("חלל")
+  ) {
+    genres.add("מדע בדיוני");
+  }
+  if (
+    joined.includes("spy") ||
+    joined.includes("espionage") ||
+    joined.includes("ריגול") ||
+    joined.includes("מרגל") ||
+    joined.includes("מוסד")
+  ) {
+    genres.add("מותחן ריגול");
+  }
+  if (
+    joined.includes("thriller") ||
+    joined.includes("mystery") ||
+    joined.includes("suspense") ||
+    joined.includes("detective") ||
+    joined.includes("crime") ||
+    joined.includes("murder") ||
+    joined.includes("מתח") ||
+    joined.includes("סודות") ||
+    joined.includes("רצח") ||
+    joined.includes("פשע") ||
+    joined.includes("בלש")
+  ) {
+    genres.add("מתח פסיכולוגי");
+  }
+  if (
+    joined.includes("fantasy") ||
+    joined.includes("פנטזיה") ||
+    joined.includes("דרקון") ||
+    joined.includes("קסם")
+  ) {
+    genres.add("פנטזיה");
+  }
+  if (joined.includes("israeli") || joined.includes("hebrew fiction") || joined.includes("ספרות ישראלית")) {
+    genres.add("ספרות ישראלית");
+  }
+  if (joined.includes("history") || joined.includes("historical") || joined.includes("היסטוריה")) {
+    genres.add("היסטוריה");
+  }
+  if (
+    joined.includes("biography") ||
+    joined.includes("memoir") ||
+    joined.includes("autobiography") ||
+    joined.includes("ביוגרפיה")
+  ) {
+    genres.add("עדות וביוגרפיה");
+  }
+  if (
+    joined.includes("self-help") ||
+    joined.includes("התפתחות אישית") ||
+    joined.includes("הצלחה") ||
+    joined.includes("פרארי")
+  ) {
+    genres.add("התפתחות אישית");
+  }
+  if (
+    joined.includes("psychology") ||
+    joined.includes("economics") ||
+    joined.includes("business") ||
+    joined.includes("פסיכולוגיה") ||
+    joined.includes("כלכלה") ||
+    joined.includes("השקעות")
+  ) {
+    genres.add("פסיכולוגיה וכלכלה");
+  }
+  if (
+    joined.includes("computer") ||
+    joined.includes("technology") ||
+    joined.includes("science") ||
+    joined.includes("טכנולוגיה")
+  ) {
+    genres.add("עיון וטכנולוגיה");
+  }
+  if (joined.includes("fiction") && genres.size === 0) {
+    genres.add("רומן עכשווי");
+  }
+  if (genres.size === 0) {
+    genres.add(fallbackGenre || "ספרות ישראלית");
+  }
+
+  return Array.from(genres);
+}
+
+function extractTagsFromBook(
+  title: string,
+  description: string,
+  categories: string[]
+): string[] {
+  const text = `${title} ${description} ${categories.join(" ")}`.toLowerCase();
+  const tags = new Set<string>();
+
+  if (text.includes("ai") || text.includes("בינה")) tags.add("בינה מלאכותית");
+  if (text.includes("spy") || text.includes("ריגול") || text.includes("מוסד"))
+    tags.add("ריגול");
+  if (text.includes("space") || text.includes("חלל")) tags.add("חלל");
+  if (text.includes("time") || text.includes("זמן")) tags.add("מסע בזמן");
+  if (text.includes("memory") || text.includes("זיכרון")) tags.add("זיכרון");
+  if (
+    text.includes("murder") ||
+    text.includes("secret") ||
+    text.includes("מסתורין") ||
+    text.includes("חקירה")
+  ) {
+    tags.add("מסתורין");
+  }
+  if (text.includes("love") || text.includes("אהבה") || text.includes("משפחה"))
+    tags.add("משפחה");
+  if (text.includes("history") || text.includes("היסטוריה"))
+    tags.add("היסטוריה");
+  if (text.includes("israel") || text.includes("ישראל") || text.includes("ירושלים") || text.includes("תל אביב"))
+    tags.add("ישראל");
+
+  if (tags.size === 0) {
+    tags.add("קריאה סוחפת");
+    tags.add("מומלץ");
+  }
+
+  return Array.from(tags).slice(0, 5);
+}
+
+interface OpenLibraryDoc {
+  key: string;
+  title?: string;
+  author_name?: string[];
+  first_publish_year?: number;
+  subject?: string[];
+  number_of_pages_median?: number;
+  cover_i?: number;
+  language?: string[];
+  editions?: {
+    docs?: { title?: string; language?: string[] }[];
+  };
+}
+
+interface GoogleBooksVolume {
+  id: string;
+  volumeInfo?: {
+    title?: string;
+    authors?: string[];
+    publishedDate?: string;
+    description?: string;
+    categories?: string[];
+    pageCount?: number;
+    language?: string;
+    imageLinks?: {
+      thumbnail?: string;
+      smallThumbnail?: string;
+    };
+  };
+}
+
+function mapOpenLibraryDoc(doc: OpenLibraryDoc, fallbackGenre?: string): Book {
+  // Prefer Hebrew edition title if available
+  const hebrewEditionTitle = doc.editions?.docs?.find(
+    (ed) => ed.title && containsHebrew(ed.title)
+  )?.title;
+
+  const title = hebrewEditionTitle || doc.title || "ללא כותרת";
+  const publishedYear =
+    doc.first_publish_year && doc.first_publish_year >= 1900 && doc.first_publish_year <= 2026
+      ? doc.first_publish_year
+      : 2022;
+  const subjects = (doc.subject ?? []).slice(0, 8);
+  const genres = mapCategoryToHebrewGenres(subjects, fallbackGenre);
+  const coverUrl = doc.cover_i
+    ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg`
+    : null;
+  const cleanKey = doc.key.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const isHe = containsHebrew(title) || (doc.language ?? []).includes("heb");
+
+  return {
+    id: `ol_${cleanKey}`,
+    externalId: `ol_${cleanKey}`,
+    title,
+    author: doc.author_name?.slice(0, 2).join(", ") || "מחבר לא ידוע",
+    publishedYear,
+    isNewRelease: publishedYear >= 2025,
+    genres,
+    tags: extractTagsFromBook(title, "", subjects),
+    description:
+      subjects.length > 0
+        ? `נושאים: ${subjects.slice(0, 4).join(" · ")} (ממאגר Open Library)`
+        : "ספר שנטען בזמן אמת ממאגר Open Library העולמי (378,000+ ספרים בעברית).",
+    coverUrl,
+    coverGradient: pickGradient(cleanKey),
+    pages: doc.number_of_pages_median || 280,
+    language: isHe ? "he" : doc.language?.[0] || "en",
+    source: "open_library",
+  };
+}
+
+async function searchOpenLibrary(
+  query: string,
+  options?: { newOnly?: boolean; limit?: number; fallbackGenre?: string }
+): Promise<Book[]> {
+  const limit = options?.limit ?? 12;
+  const qStr = options?.newOnly
+    ? `${query} first_publish_year:[2023 TO 2026]`
+    : query;
+  const fields =
+    "key,title,author_name,first_publish_year,subject,cover_i,number_of_pages_median,language,editions,editions.title,editions.language";
+  const url = `https://openlibrary.org/search.json?q=${encodeURIComponent(
+    qStr
+  )}&limit=${limit}&fields=${fields}`;
+
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { docs?: OpenLibraryDoc[] };
+    if (!data.docs) return [];
+
+    return data.docs
+      .filter((d) => d.title && d.title.trim().length > 1)
+      .map((d) => mapOpenLibraryDoc(d, options?.fallbackGenre));
+  } catch {
+    return [];
+  }
+}
+
+async function searchGoogleBooks(
+  query: string,
+  options?: { newOnly?: boolean; limit?: number }
+): Promise<Book[]> {
+  const apiKey = process.env.GOOGLE_BOOKS_API_KEY;
+  const limit = options?.limit ?? 8;
+  const isHe = containsHebrew(query);
+  const qParam = options?.newOnly ? `${query} 2025 OR 2026` : query;
+  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(
+    qParam
+  )}${isHe ? "&langRestrict=he" : ""}&maxResults=${limit}${
+    apiKey ? `&key=${encodeURIComponent(apiKey)}` : ""
+  }`;
+
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { items?: GoogleBooksVolume[] };
+    if (!data.items) return [];
+
+    return data.items
+      .filter((item) => item.volumeInfo?.title)
+      .map((item) => {
+        const info = item.volumeInfo!;
+        const yearMatch = info.publishedDate?.match(/\d{4}/);
+        const publishedYear = yearMatch ? parseInt(yearMatch[0], 10) : 2024;
+        const rawThumb =
+          info.imageLinks?.thumbnail || info.imageLinks?.smallThumbnail || null;
+        const coverUrl = rawThumb ? rawThumb.replace(/^http:/, "https:") : null;
+        const genres = mapCategoryToHebrewGenres(info.categories);
+        const description =
+          info.description?.slice(0, 320) ||
+          "ספר שנטען בזמן אמת מ-Google Books API.";
+
+        return {
+          id: `gb_${item.id}`,
+          externalId: `gb_${item.id}`,
+          title: info.title!,
+          author: info.authors?.join(", ") || "מחבר לא ידוע",
+          publishedYear,
+          isNewRelease: publishedYear >= 2025,
+          genres,
+          tags: extractTagsFromBook(
+            info.title!,
+            description,
+            info.categories ?? []
+          ),
+          description,
+          coverUrl,
+          coverGradient: pickGradient(item.id),
+          pages: info.pageCount || 300,
+          language: info.language || (containsHebrew(info.title!) ? "he" : "en"),
+          source: "google_books" as const,
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
+function cleanNliTitle(rawTitle: string): string {
+  // NLI titles often look like: "בית-הספר לקסם אישי / נלסון דה-מיל ; מאנגלית: ..."
+  return rawTitle
+    .split("/")[0]
+    .replace(/\s*:\s*$/, "")
+    .replace(/\s*\.\s*$/, "")
+    .trim();
+}
+
+function cleanNliCreator(rawCreator: string): string {
+  if (!rawCreator) return "מחבר לא ידוע";
+  const cleaned = rawCreator
+    .split("$$")[0]
+    .replace(/\b\d{4}-\d{0,4}\b/g, "")
+    .replace(/\(.*?\)/g, "")
+    .replace(/(מחבר|עורך|מתרגם|סופר)/g, "")
+    .replace(/[.,]+$/g, "")
+    .trim();
+
+  // Flip "Last, First" -> "First Last"
+  if (cleaned.includes(",")) {
+    const parts = cleaned
+      .split(",")
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[1]} ${parts[0]}`.trim();
+    }
+  }
+  return cleaned || "מחבר לא ידוע";
+}
+
+function parseNliPages(rawFormat: string): number {
+  const m = rawFormat.match(/(\d{2,4})\s*(עמוד|עמ'|p\.|pages)/i);
+  return m ? parseInt(m[1], 10) : 300;
+}
+
+async function fetchNliQuery(
+  field: "title" | "any",
+  query: string,
+  limit: number,
+  fallbackGenre?: string
+): Promise<Book[]> {
+  const apiKey = process.env.NLI_API_KEY;
+  if (!apiKey) return [];
+  const url = `https://api.nli.org.il/openlibrary/search?api_key=${encodeURIComponent(
+    apiKey
+  )}&query=${field},contains,${encodeURIComponent(query)}&material_type=books&items_per_page=${limit}`;
+
+  try {
+    let res = await fetch(url, { signal: AbortSignal.timeout(9000) });
+    if (res.status >= 500) {
+      await new Promise((r) => setTimeout(r, 250));
+      res = await fetch(url, { signal: AbortSignal.timeout(9000) });
+    }
+    if (!res.ok) return [];
+    const data = (await res.json()) as Record<string, unknown>[];
+    if (!Array.isArray(data)) return [];
+
+    const readVal = (item: Record<string, unknown>, key: string): string => {
+      const entry = item[key];
+      if (!Array.isArray(entry) || entry.length === 0) return "";
+      const first = entry[0] as { "@value"?: string } | string;
+      return typeof first === "string" ? first : first?.["@value"] || "";
+    };
+
+    const results: Book[] = [];
+    for (let idx = 0; idx < data.length; idx++) {
+      const item = data[idx];
+      const rawTitle = readVal(item, "http://purl.org/dc/elements/1.1/title");
+      const title = cleanNliTitle(rawTitle);
+      if (!title || title.length < 2) continue;
+
+      const rawLang = readVal(item, "http://purl.org/dc/elements/1.1/language");
+      const isHe = rawLang === "heb" || containsHebrew(title);
+      if (containsHebrew(query) && !isHe) continue;
+
+      const rawCreator = readVal(item, "http://purl.org/dc/elements/1.1/creator");
+      const author = cleanNliCreator(rawCreator);
+      const rawDate = readVal(item, "http://purl.org/dc/elements/1.1/date");
+      const yearMatch = rawDate.match(/\d{4}/);
+      const publishedYear = yearMatch ? parseInt(yearMatch[0], 10) : 2024;
+      const subject = readVal(item, "http://purl.org/dc/elements/1.1/subject");
+      const publisher = readVal(item, "http://purl.org/dc/elements/1.1/publisher")
+        .replace(/[\[\]]/g, "")
+        .trim();
+      const format = readVal(item, "http://purl.org/dc/elements/1.1/format");
+      const rawThumb =
+        readVal(item, "http://purl.org/dc/elements/1.1/thumbnail") || null;
+      // Ignore Rosetta archival photo thumbnails when they have no book author
+      const thumbnail =
+        rawThumb && rawThumb.includes("rosetta.nli.org.il") && author === "מחבר לא ידוע"
+          ? null
+          : rawThumb;
+
+      const recordId =
+        readVal(item, "http://purl.org/dc/elements/1.1/recordid") ||
+        (typeof item["@id"] === "string" ? item["@id"] : "") ||
+        `nli_${idx}_${title.slice(0, 10)}`;
+      const cleanId = recordId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(-32);
+
+      const descParts: string[] = [];
+      if (publisher) descParts.push(`הוצאה: ${publisher}`);
+      if (subject) descParts.push(subject.split(";").slice(0, 3).join(" · "));
+      const description =
+        descParts.length > 0
+          ? `${descParts.join(" | ")} (הספרייה הלאומית של ישראל)`
+          : "ספר רשמי מתוך קטלוג הספרייה הלאומית של ישראל (NLI).";
+
+      results.push({
+        id: `nli_${cleanId}`,
+        externalId: `nli_${cleanId}`,
+        title,
+        author,
+        publishedYear,
+        isNewRelease: publishedYear >= 2025,
+        genres: mapCategoryToHebrewGenres(
+          subject ? [subject] : [],
+          fallbackGenre || "ספרות ישראלית",
+          title
+        ),
+        tags: extractTagsFromBook(title, subject, subject ? [subject] : []),
+        description,
+        coverUrl: thumbnail,
+        coverGradient: pickGradient(cleanId),
+        pages: parseNliPages(format),
+        language: isHe ? "he" : rawLang || "en",
+        source: "nli",
+      });
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+async function searchNationalLibraryOfIsrael(
+  query: string,
+  options?: { limit?: number; fallbackGenre?: string }
+): Promise<Book[]> {
+  // Always fetch 25 candidates from NLI so exact title matches aren't cut off before relevance sorting
+  const fetchLimit = Math.max(25, options?.limit ?? 25);
+  const titleMatches = await fetchNliQuery("title", query, fetchLimit, options?.fallbackGenre);
+  if (titleMatches.length >= 4) {
+    return titleMatches;
+  }
+  const anyMatches = await fetchNliQuery("any", query, fetchLimit, options?.fallbackGenre);
+  const seen = new Set(titleMatches.map((b) => b.id));
+  return [...titleMatches, ...anyMatches.filter((b) => !seen.has(b.id))];
+}
+
+export type BookSearchSource =
+  | "all"
+  | "local"
+  | "nli"
+  | "google_books"
+  | "open_library";
+
+const externalSearchCache = new Map<string, { ts: number; books: Book[] }>();
+const CACHE_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Live search across National Library of Israel (when NLI_API_KEY is set),
+ * Google Books (when GOOGLE_BOOKS_API_KEY is set), and Open Library (378,000+ Hebrew books).
+ */
+export async function searchExternalBooks(
+  query: string,
+  options?: { newOnly?: boolean; limit?: number; source?: BookSearchSource }
+): Promise<Book[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+  const limit = options?.limit ?? 12;
+  const source = options?.source ?? "all";
+
+  if (source === "local") return [];
+
+  const cacheKey = `${source}::${options?.newOnly ? "new" : "all"}::${trimmed.toLowerCase()}`;
+  const cached = externalSearchCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+    return cached.books.slice(0, limit);
+  }
+
+  const [nliResults, olResults, gbResults] = await Promise.all([
+    source === "all" || source === "nli"
+      ? searchNationalLibraryOfIsrael(trimmed, { limit })
+      : Promise.resolve([]),
+    source === "all" || source === "open_library"
+      ? searchOpenLibrary(trimmed, { newOnly: options?.newOnly, limit })
+      : Promise.resolve([]),
+    source === "all" || source === "google_books"
+      ? searchGoogleBooks(trimmed, { newOnly: options?.newOnly, limit })
+      : Promise.resolve([]),
+  ]);
+
+  const merged = new Map<string, Book>();
+  for (const b of [...nliResults, ...gbResults, ...olResults]) {
+    const dedupeKey = `${normalizeHebrewText(b.title)}__${normalizeHebrewText(b.author)}`;
+    if (!merged.has(dedupeKey)) {
+      // Ensure every external result has a copyright-safe cover image immediately in search results
+      const withCover: Book = b.coverUrl
+        ? b
+        : {
+            ...b,
+            coverUrl: pickCopyrightSafeBackdrop(b.genres, b.tags, b.title),
+          };
+      merged.set(dedupeKey, withCover);
+    }
+  }
+
+  const results = Array.from(merged.values());
+  results.sort(
+    (a, b) => scoreSearchRelevance(b, trimmed) - scoreSearchRelevance(a, trimmed)
+  );
+
+  if (results.length > 0) {
+    externalSearchCache.set(cacheKey, { ts: Date.now(), books: results });
+  }
+
+  return results.slice(0, limit);
+}
+
+/**
+ * Smart in-app book enrichment: searches NLI + Open Library + Hebrew Wikipedia
+ * to automatically assemble title, author, cover image, Hebrew genres, tags, and description.
+ */
+async function fetchHebrewWikipediaBookHint(query: string): Promise<{
+  extract?: string;
+  thumbnail?: string;
+  categories?: string[];
+} | null> {
+  try {
+    const url = `https://he.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
+      `${query} ספר`
+    )}&gsrlimit=3&prop=extracts|pageimages|categories&exintro=1&explaintext=1&exchars=320&pithumbsize=320&cllimit=12&format=json`;
+    const res = await fetch(url, {
+      headers: { "User-Agent": "SimaniyaBookApp/1.0" },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      query?: {
+        pages?: Record<
+          string,
+          {
+            title?: string;
+            extract?: string;
+            thumbnail?: { source?: string };
+            categories?: { title?: string }[];
+          }
+        >;
+      };
+    };
+    const pages = Object.values(data.query?.pages ?? {});
+    const normQ = normalizeHebrewText(query);
+    const best = pages.find((p) => {
+      const t = normalizeHebrewText(p.title || "");
+      const ex = (p.extract || "").toLowerCase();
+      return (
+        (t.includes(normQ) || normQ.includes(t)) &&
+        (ex.includes("ספר") || ex.includes("רומן") || ex.includes("מותחן") || ex.includes("סופר"))
+      );
+    });
+    if (!best) return null;
+    return {
+      extract: best.extract,
+      thumbnail: best.thumbnail?.source,
+      categories: (best.categories ?? []).map((c) => c.title || ""),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves a real book cover URL using Hebrew Wikipedia (great for Israeli/Hebrew covers)
+ * and Open Library Covers CDN (great for international/translated books).
+ */
+export async function resolveBookCoverUrl(
+  title: string,
+  author?: string
+): Promise<string | null> {
+  const cleanTitle = title.split(":")[0].split("(")[0].trim();
+  if (!cleanTitle) return null;
+
+  // 1. Try Hebrew Wikipedia exact title match for Hebrew books
+  if (containsHebrew(cleanTitle)) {
+    try {
+      const url = `https://he.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(
+        cleanTitle
+      )}&prop=pageimages&pithumbsize=320&redirects=1&format=json`;
+      const res = await fetch(url, {
+        headers: { "User-Agent": "SimaniyaBookApp/1.0" },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          query?: { pages?: Record<string, { thumbnail?: { source?: string } }> };
+        };
+        const page = Object.values(data.query?.pages ?? {})[0];
+        if (page?.thumbnail?.source) {
+          return page.thumbnail.source;
+        }
+      }
+    } catch {
+      // continue to Open Library
+    }
+  }
+
+  // 2. Try Open Library search for cover_i
+  try {
+    const q = author && author !== "מחבר לא ידוע" ? `${cleanTitle} ${author}` : cleanTitle;
+    const url = `https://openlibrary.org/search.json?q=${encodeURIComponent(
+      q
+    )}&limit=4&fields=title,cover_i`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
+    if (res.ok) {
+      const data = (await res.json()) as { docs?: { cover_i?: number }[] };
+      const hit = (data.docs ?? []).find((d) => d.cover_i);
+      if (hit?.cover_i) {
+        return `https://covers.openlibrary.org/b/id/${hit.cover_i}-M.jpg`;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  return null;
+}
+
+export async function enrichBookByQuery(query: string): Promise<Book | null> {
+  const trimmed = query.trim();
+  if (!trimmed) return null;
+
+  const [externalBooks, wikiHint] = await Promise.all([
+    searchExternalBooks(trimmed, { limit: 10, source: "all" }),
+    fetchHebrewWikipediaBookHint(trimmed),
+  ]);
+
+  const top = externalBooks[0];
+  if (!top && !wikiHint) return null;
+
+  const base: Book = top ?? {
+    id: `enrich_${Date.now()}`,
+    externalId: `enrich_${Date.now()}`,
+    title: trimmed,
+    author: "מחבר לא ידוע",
+    publishedYear: 2024,
+    isNewRelease: false,
+    genres: ["ספרות ישראלית"],
+    tags: ["מומלץ"],
+    description: wikiHint?.extract || "",
+    coverUrl: wikiHint?.thumbnail || null,
+    coverGradient: pickGradient(trimmed),
+    pages: 300,
+    language: containsHebrew(trimmed) ? "he" : "en",
+    source: "nli",
+  };
+
+  // Cross-enrich cover & genres from secondary results, Hebrew Wikipedia, and Open Library Covers
+  let coverUrl = base.coverUrl;
+  if (!coverUrl || coverUrl.includes("nli.alma.exlibrisgroup.com")) {
+    const resolved = await resolveBookCoverUrl(base.title, base.author);
+    if (resolved) {
+      coverUrl = resolved;
+    } else if (!coverUrl) {
+      const withCover = externalBooks.find(
+        (b) => b.coverUrl && scoreSearchRelevance(b, trimmed) >= 250
+      );
+      coverUrl = withCover?.coverUrl || wikiHint?.thumbnail || null;
+    }
+  }
+
+  // Also query Open Library by author if we got a clean author from NLI and want richer genres
+  const extraCategories: string[] = [...(wikiHint?.categories ?? [])];
+  for (const other of externalBooks.slice(1, 4)) {
+    if (scoreSearchRelevance(other, trimmed) >= 300) {
+      extraCategories.push(...other.genres, ...other.tags);
+    }
+  }
+
+  const enrichedGenres = Array.from(
+    new Set([
+      ...base.genres,
+      ...mapCategoryToHebrewGenres(extraCategories, base.genres[0], base.title),
+    ])
+  ).slice(0, 3);
+
+  const enrichedTags = Array.from(
+    new Set([
+      ...base.tags,
+      ...extractTagsFromBook(
+        base.title,
+        wikiHint?.extract || base.description,
+        extraCategories
+      ),
+    ])
+  ).slice(0, 5);
+
+  const description =
+    wikiHint?.extract && wikiHint.extract.length > 40
+      ? wikiHint.extract
+      : base.description;
+
+  return {
+    ...base,
+    coverUrl,
+    genres: enrichedGenres,
+    tags: enrichedTags,
+    description,
+  };
+}
+
+/**
+ * Pulls a batch of real Hebrew books from Open Library's 378,000+ Hebrew index
+ * across popular Israeli authors and Hebrew literary topics.
+ */
+const HEBREW_SYNC_BATCHES: { query: string; fallbackGenre: string }[] = [
+  { query: "עמוס עוז", fallbackGenre: "ספרות ישראלית" },
+  { query: "דויד גרוסמן", fallbackGenre: "ספרות ישראלית" },
+  { query: "אשכול נבו", fallbackGenre: "ספרות ישראלית" },
+  { query: "מאיר שלו", fallbackGenre: "ספרות ישראלית" },
+  { query: "א.ב. יהושע", fallbackGenre: "ספרות ישראלית" },
+  { query: "צרויה שלו", fallbackGenre: "ספרות ישראלית" },
+  { query: "אתגר קרת", fallbackGenre: "ספרות ישראלית" },
+  { query: "שפרה הורן", fallbackGenre: "ספרות ישראלית" },
+  { query: "דרור משעני", fallbackGenre: "מתח פסיכולוגי" },
+  { query: "יובל נח הררי", fallbackGenre: "היסטוריה" },
+  { query: "יוכי ברנדס", fallbackGenre: "רומן היסטורי" },
+  { query: "סמי מיכאל", fallbackGenre: "ספרות ישראלית" },
+  { query: "אורי אדלמן", fallbackGenre: "מתח פסיכולוגי" },
+  { query: "מתח", fallbackGenre: "מתח פסיכולוגי" },
+  { query: "פסיכולוגיה", fallbackGenre: "פסיכולוגיה וכלכלה" },
+  { query: "היסטוריה ישראל", fallbackGenre: "היסטוריה" },
+];
+
+export async function fetchHebrewSyncBatch(batchIndex = 0): Promise<{
+  books: Book[];
+  nextBatchIndex: number;
+  totalBatches: number;
+}> {
+  const start = (batchIndex * 4) % HEBREW_SYNC_BATCHES.length;
+  const slice = HEBREW_SYNC_BATCHES.slice(start, start + 4);
+
+  const lists: Book[][] = [];
+  for (const item of slice) {
+    let fetched: Book[] = [];
+    if (process.env.NLI_API_KEY) {
+      fetched = await searchNationalLibraryOfIsrael(item.query, {
+        limit: 15,
+        fallbackGenre: item.fallbackGenre,
+      });
+    }
+    if (fetched.length === 0) {
+      fetched = await searchOpenLibrary(item.query, {
+        limit: 15,
+        fallbackGenre: item.fallbackGenre,
+      });
+    }
+    lists.push(fetched);
+  }
+
+  const hebrewBooks: Book[] = [];
+  const seen = new Set<string>();
+
+  for (const list of lists) {
+    for (const book of list) {
+      // Keep books with clean Hebrew titles
+      if (!containsHebrew(book.title)) continue;
+      if (book.title.length > 85) continue;
+      if (seen.has(book.externalId || book.title)) continue;
+      seen.add(book.externalId || book.title);
+      hebrewBooks.push(book);
+    }
+  }
+
+  return {
+    books: hebrewBooks,
+    nextBatchIndex: (batchIndex + 1) % Math.ceil(HEBREW_SYNC_BATCHES.length / 4),
+    totalBatches: Math.ceil(HEBREW_SYNC_BATCHES.length / 4),
+  };
+}

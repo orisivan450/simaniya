@@ -1,0 +1,310 @@
+"use client";
+
+import { useState } from "react";
+import type { Book, ShelfStatus, TasteDNA, User, UserBook } from "@/lib/types";
+import { BookCover } from "./BookCover";
+import { StarRating } from "./StarRating";
+import { BulkAddReadBooksModal } from "./BulkAddReadBooksModal";
+import {
+  BookOpen,
+  CheckCircle2,
+  Bookmark,
+  Sparkles,
+  Trash2,
+  Plus,
+} from "lucide-react";
+
+interface ShelfViewProps {
+  user: User;
+  shelf: UserBook[];
+  localBooks: Book[];
+  tasteDNA: TasteDNA;
+  onUpdateShelf: (
+    bookId: string,
+    status: ShelfStatus | "remove",
+    rating?: number
+  ) => Promise<void>;
+  onFinishBook: (book: Book) => void;
+  onSelectBook: (book: Book) => void;
+  onRefresh: () => Promise<void>;
+}
+
+export function ShelfView({
+  user,
+  shelf,
+  localBooks,
+  tasteDNA,
+  onUpdateShelf,
+  onFinishBook,
+  onSelectBook,
+  onRefresh,
+}: ShelfViewProps) {
+  const [activeShelf, setActiveShelf] = useState<ShelfStatus>("read");
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
+
+  const readList = shelf.filter((s) => s.status === "read");
+  const readingList = shelf.filter((s) => s.status === "reading");
+  const wantList = shelf.filter((s) => s.status === "want_to_read");
+  const shelfStatusByBookId: Record<string, ShelfStatus> = {};
+  for (const s of shelf) {
+    shelfStatusByBookId[s.bookId] = s.status;
+  }
+
+  const currentList =
+    activeShelf === "read"
+      ? readList
+      : activeShelf === "reading"
+        ? readingList
+        : wantList;
+
+  const goalPercent = Math.min(
+    100,
+    Math.round((readList.length / Math.max(1, user.readingGoal)) * 100)
+  );
+
+  return (
+    <div className="space-y-6">
+      {/* Profile + Taste DNA Card */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="rounded-2xl bg-white border border-[#E8E2D9] p-5 space-y-4">
+          <div className="flex items-center gap-3">
+            <div
+              className={`w-12 h-12 rounded-full ${user.avatarColor} text-white font-bold text-base flex items-center justify-center`}
+            >
+              {user.avatarInitials}
+            </div>
+            <div>
+              <h2 className="font-bold text-stone-900">{user.name}</h2>
+              <p className="text-xs text-stone-500">{user.handle}</p>
+            </div>
+          </div>
+          <p className="text-xs text-stone-600 leading-relaxed">{user.bio}</p>
+
+          {/* Reading goal */}
+          <div className="rounded-xl bg-[#FAF8F5] border border-[#E8E2D9] p-3.5 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-stone-800">
+                יעד קריאה שנתי
+              </span>
+              <span className="font-bold text-amber-800">
+                {readList.length} / {user.readingGoal} ספרים
+              </span>
+            </div>
+            <div className="h-2 rounded-full bg-stone-200 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-amber-600 transition-all"
+                style={{ width: `${Math.max(6, goalPercent)}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-stone-500">
+              דירוג ממוצע שלך: {tasteDNA.averageRating || "—"}★
+            </p>
+          </div>
+        </div>
+
+        {/* Taste DNA */}
+        <div className="lg:col-span-2 rounded-2xl bg-white border border-[#E8E2D9] p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-stone-900 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-amber-600" />
+              פרופיל הטעם שלך (DNA ספרותי)
+            </h3>
+            <span className="text-[11px] text-stone-500">
+              מתעדכן אוטומטית עם כל ספר ודירוג
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2.5">
+              <p className="text-xs font-semibold text-stone-600">
+                ז&apos;אנרים מובילים
+              </p>
+              {tasteDNA.topGenres.map((g) => (
+                <div key={g.name} className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span className="font-medium text-stone-800">{g.name}</span>
+                    <span className="text-stone-500">{g.percent}%</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-stone-100 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-emerald-600"
+                      style={{ width: `${Math.max(8, g.percent)}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-2.5">
+              <p className="text-xs font-semibold text-stone-600">
+                נושאים ותגיות שאתה נמשך אליהם
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {tasteDNA.topTags.map((t) => (
+                  <span
+                    key={t.name}
+                    className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200/80 text-amber-950 text-xs font-medium"
+                  >
+                    #{t.name}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Shelf Tabs + Bulk Add Read Books CTA */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          {[
+            {
+              id: "read" as const,
+              label: `קראתי (${readList.length})`,
+              icon: CheckCircle2,
+            },
+            {
+              id: "reading" as const,
+              label: `קורא עכשיו (${readingList.length})`,
+              icon: BookOpen,
+            },
+            {
+              id: "want_to_read" as const,
+              label: `רוצה לקרוא (${wantList.length})`,
+              icon: Bookmark,
+            },
+          ].map((t) => {
+            const Icon = t.icon;
+            const active = activeShelf === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveShelf(t.id)}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium transition cursor-pointer ${
+                  active
+                    ? "bg-stone-900 text-white"
+                    : "bg-white text-stone-700 border border-[#E8E2D9] hover:bg-stone-50"
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setBulkModalOpen(true)}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold shadow-xs transition cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          הוספת ספרים
+        </button>
+      </div>
+
+      {/* Books Grid */}
+      {currentList.length === 0 ? (
+        <div className="rounded-2xl bg-white border border-[#E8E2D9] p-10 text-center text-sm text-stone-500">
+          אין עדיין ספרים במדף הזה.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {currentList.map((ub) => {
+            if (!ub.book) return null;
+            const book = ub.book;
+            return (
+              <div
+                key={ub.id}
+                className="rounded-2xl bg-white border border-[#E8E2D9] p-4 flex gap-4 shadow-xs hover:shadow-md transition"
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectBook(book)}
+                  className="shrink-0 cursor-pointer hover:scale-[1.03] transition self-start"
+                >
+                  <BookCover book={book} size="md" />
+                </button>
+                <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => onSelectBook(book)}
+                      className="text-right font-serif font-bold text-stone-900 hover:text-amber-800 transition text-base cursor-pointer"
+                    >
+                      {book.title}
+                    </button>
+                    <p className="text-xs text-stone-500">
+                      {book.author} · {book.publishedYear}
+                    </p>
+
+                    {activeShelf === "read" && (
+                      <div className="pt-1 flex items-center gap-2">
+                        <StarRating
+                          value={ub.rating ?? 0}
+                          onChange={(r) => onUpdateShelf(book.id, "read", r)}
+                          size="sm"
+                        />
+                        <span className="text-[11px] text-stone-400">
+                          לחץ לשינוי דירוג
+                        </span>
+                      </div>
+                    )}
+
+                    {ub.review && (
+                      <p className="text-xs text-stone-600 line-clamp-2 pt-1">
+                        &quot;{ub.review}&quot;
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-2 border-t border-[#F0EBE3]">
+                    {activeShelf !== "read" && (
+                      <button
+                        type="button"
+                        onClick={() => onFinishBook(book)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        סיימתי ושתף
+                      </button>
+                    )}
+                    {activeShelf === "want_to_read" && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateShelf(book.id, "reading")}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#E8E2D9] text-stone-700 hover:bg-stone-50 text-xs font-medium cursor-pointer"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        התחל לקרוא
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onUpdateShelf(book.id, "remove")}
+                      className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 mr-auto cursor-pointer"
+                      title="הסר מהמדף"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <BulkAddReadBooksModal
+        open={bulkModalOpen}
+        onClose={() => setBulkModalOpen(false)}
+        userId={user.id}
+        initialShelf={activeShelf}
+        shelfStatusByBookId={shelfStatusByBookId}
+        localBooks={localBooks}
+        onBooksAdded={onRefresh}
+      />
+    </div>
+  );
+}
