@@ -124,7 +124,7 @@ export function RecommendationsView({
         <div className="space-y-5">
           {/* Featured #1 Top Pick Spotlight Card */}
           {recommendations[0] && (
-            <div className="rounded-3xl bg-gradient-to-l from-amber-50/90 via-white to-white border border-amber-200/90 p-5 sm:p-6 shadow-sm hover:shadow-md transition">
+            <div className="rounded-3xl spotlight-card bg-gradient-to-l from-orange-100/90 via-orange-50/80 to-amber-50/60 border-2 border-orange-300/90 p-5 sm:p-6 shadow-md hover:shadow-lg transition">
               <div className="flex flex-col sm:flex-row gap-5 items-center sm:items-start">
                 <button
                   type="button"
@@ -135,7 +135,7 @@ export function RecommendationsView({
                 </button>
                 <div className="flex-1 min-w-0 space-y-2.5 text-center sm:text-right">
                   <div className="flex flex-wrap items-center justify-center sm:justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-700 text-white px-3 py-1 text-xs font-bold shadow-xs">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-600 text-white px-3.5 py-1 text-xs font-bold shadow-sm">
                       <Sparkles className="w-3.5 h-3.5" />
                       הבחירה המושלמת עבורך (#1)
                     </span>
