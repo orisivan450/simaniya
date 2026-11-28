@@ -69,7 +69,7 @@ export function RecommendationsView({
               הספרים המומלצים ביותר עבורך עכשיו
             </h1>
             <p className="text-sm text-stone-300 leading-relaxed">
-              האלגוריתם משקלל את היסטוריית הקריאה והדירוגים שלך (48%), ספרים חדשים שיצאו לשוק (20%), ספרים שחברים בעלי טעם דומה אהבו (22%), וספרים שהאפליקציה ממליצה לחברים הדומים לך (10%).
+              ההמלצות מותאמות אישית לטעם שלך — לפי ספרים קודמים שקראת ודירגת, ספרים חדשים שיוצאים לשוק, וחברים בעלי טעם דומה לשלך.
             </p>
           </div>
         </div>
@@ -220,8 +220,7 @@ export function RecommendationsView({
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {recommendations.slice(1).map((rec) => {
-            const { book, matchPercent, reasons, breakdown, userShelfStatus } = rec;
-            const isExpanded = expandedId === book.id;
+            const { book, matchPercent, reasons, userShelfStatus } = rec;
             const isSaved = userShelfStatus === "want_to_read";
             const isBusy = busyBookId === book.id;
 
@@ -282,74 +281,17 @@ export function RecommendationsView({
                 </div>
 
                 {/* Explainable Reasons */}
-                <div className="space-y-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    {reasons.map((r, idx) => (
-                      <span
-                        key={idx}
-                        className={`inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-full border ${
-                          reasonBadgeStyle[r.type] || reasonBadgeStyle.taste
-                        }`}
-                      >
-                        {r.label}
-                      </span>
-                    ))}
-                  </div>
-
-                  {/* Algorithm Breakdown Toggle */}
-                  <button
-                    type="button"
-                    onClick={() => setExpandedId(isExpanded ? null : book.id)}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-500 hover:text-stone-800 cursor-pointer"
-                  >
-                    <SlidersHorizontal className="w-3 h-3" />
-                    איך האלגוריתם חישב את ההתאמה?
-                    {isExpanded ? (
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-
-                  {isExpanded && (
-                    <div className="rounded-xl bg-[#FAF8F5] border border-[#E8E2D9] p-3 space-y-2 text-xs">
-                      {[
-                        {
-                          label: "התאמה לטעם ולספרים שקראת",
-                          val: breakdown.contentScore,
-                          color: "bg-amber-600",
-                        },
-                        {
-                          label: "חדש בשוק (2025–2026)",
-                          val: breakdown.newReleaseScore,
-                          color: "bg-orange-500",
-                        },
-                        {
-                          label: "חברים בעלי טעם דומה שאהבו",
-                          val: breakdown.friendLovedScore,
-                          color: "bg-emerald-600",
-                        },
-                        {
-                          label: "מומלץ לחברים בעלי טעם דומה",
-                          val: breakdown.friendAlgoScore,
-                          color: "bg-teal-600",
-                        },
-                      ].map((row) => (
-                        <div key={row.label} className="space-y-1">
-                          <div className="flex justify-between text-[11px] text-stone-600">
-                            <span>{row.label}</span>
-                            <span className="font-semibold">{row.val}%</span>
-                          </div>
-                          <div className="h-1.5 rounded-full bg-stone-200 overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${row.color}`}
-                              style={{ width: `${Math.max(4, row.val)}%` }}
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                <div className="flex flex-wrap gap-1.5">
+                  {reasons.map((r, idx) => (
+                    <span
+                      key={idx}
+                      className={`inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-full border ${
+                        reasonBadgeStyle[r.type] || reasonBadgeStyle.taste
+                      }`}
+                    >
+                      {r.label}
+                    </span>
+                  ))}
                 </div>
 
                 {/* Actions */}
