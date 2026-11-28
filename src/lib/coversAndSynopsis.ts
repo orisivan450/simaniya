@@ -83,40 +83,34 @@ export function pickCopyrightSafeBackdrop(
   return list[hashString(seed) % list.length];
 }
 
+const TEMPLATE_MARKERS = [
+  "לאורך ",
+  "הספר מומלץ במיוחד לאוהבי",
+  "כאחד הספרים החדשים והמדוברים של",
+  "הוא ספר בולט בז'אנר",
+];
+
+/**
+ * Strips any previously generated generic template paragraphs, keeping ONLY real book blurbs/synopses.
+ */
+export function stripGenericSynopsisFiller(description: string | null | undefined): string {
+  if (!description) return "";
+  const paragraphs = description
+    .split(/\n\n+/)
+    .map((p) => p.trim())
+    .filter((p) => {
+      if (!p) return false;
+      return !TEMPLATE_MARKERS.some((marker) => p.includes(marker));
+    });
+  return paragraphs.join("\n\n").trim();
+}
+
 export function buildExpandedHebrewSynopsis(
   book: Pick<
     Book,
     "title" | "author" | "publishedYear" | "genres" | "tags" | "pages" | "description" | "isNewRelease"
   >
 ): string {
-  const base = (book.description || "").trim();
-  // If already rich (2+ paragraphs or >= 320 chars), keep as-is
-  if (base.length >= 320 && !base.includes("ממאגר Open Library")) {
-    return base;
-  }
-
-  const mainGenre = book.genres[0] || "ספרות עכשווית";
-  const allGenres = book.genres.join(" ו");
-  const topTags = book.tags
-    .filter((t) => t !== "מומלץ" && t !== "קהילה" && t !== "קריאה סוחפת")
-    .slice(0, 4);
-
-  const cleanBase =
-    base &&
-    !base.startsWith("נושאים:") &&
-    !base.includes("ממאגר Open Library") &&
-    !base.includes("הספרייה הלאומית של ישראל")
-      ? base
-      : `"${book.title}" מאת ${book.author} (${book.publishedYear}) הוא ספר בולט בז'אנר ${allGenres} שמושך קוראים בזכות שילוב מדויק של עומק עלילתי, דמויות אמינות וכתיבה סוחפת.`;
-
-  const themeSentence =
-    topTags.length > 0
-      ? `לאורך ${book.pages} עמודי הספר שוזר ${book.author} נושאים מרכזיים כמו ${topTags.join(", ")}, ובונה עולם עשיר שמזמין את הקורא להישאב פנימה כבר מהפרקים הראשונים ולהמשיך לחשוב על הסיפור גם זמן רב לאחר הסיום.`
-      : `לאורך ${book.pages} עמודי הספר מציע ${book.author} חוויית קריאה מעמיקה ומעוררת מחשבה המשלבת קצב נעים עם רגעים בלתי נשכחים.`;
-
-  const audienceSentence = book.isNewRelease
-    ? `כאחד הספרים החדשים והמדוברים של ${book.publishedYear} בקטגוריית ${mainGenre}, הוא מומלץ במיוחד לקוראים שמחפשים כותר עדכני ורענן שמתאים בול לטעם של חובבי ${allGenres}.`
-    : `הספר מומלץ במיוחד לאוהבי ${allGenres} ולמי שמחפש חוויית קריאה איכותית שתשדרג את המדף האישי ותפתח דלת להמלצות דומות נוספות באלגוריתם של סימנייה.`;
-
-  return `${cleanBase}\n\n${themeSentence}\n\n${audienceSentence}`;
+  // Never generate fake filler — return only the real description as-is
+  return stripGenericSynopsisFiller(book.description);
 }

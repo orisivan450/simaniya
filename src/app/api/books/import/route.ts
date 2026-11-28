@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { dbGet, dbRun } from "@/lib/db";
-import { resolveBookCoverUrl } from "@/lib/bookApi";
+import { fetchRealBookSynopsis, resolveBookCoverUrl } from "@/lib/bookApi";
 import {
-  buildExpandedHebrewSynopsis,
   pickCopyrightSafeBackdrop,
+  stripGenericSynopsisFiller,
 } from "@/lib/coversAndSynopsis";
 import type { Book, ShelfStatus } from "@/lib/types";
 
@@ -46,16 +46,22 @@ export async function POST(request: NextRequest) {
       finalCoverUrl =
         resolved || pickCopyrightSafeBackdrop(genres, tags, book.title);
     }
-    const richDescription = buildExpandedHebrewSynopsis({
-      title: book.title,
-      author: book.author,
-      publishedYear: book.publishedYear || 2025,
-      genres,
-      tags,
-      pages: book.pages || 300,
-      description: book.description || "",
-      isNewRelease: book.isNewRelease || (book.publishedYear ?? 0) >= 2025,
-    });
+    let finalDescription = stripGenericSynopsisFiller(book.description || "");
+    if (
+      !finalDescription ||
+      finalDescription.length < 90 ||
+      finalDescription.startsWith("נושאים:") ||
+      finalDescription.startsWith("הוצאה:") ||
+      finalDescription.includes("הספרייה הלאומית") ||
+      finalDescription.includes("Open Library")
+    ) {
+      const realSynopsis = await fetchRealBookSynopsis(
+        book.title,
+        book.author,
+        book.externalId
+      );
+      if (realSynopsis) finalDescription = realSynopsis;
+    }
     await dbRun(
       `INSERT INTO books (id, external_id, title, author, published_year, is_new_release, genres, tags, description, cover_url, cover_gradient, pages, language, source, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -68,7 +74,7 @@ export async function POST(request: NextRequest) {
         book.isNewRelease || (book.publishedYear ?? 0) >= 2025 ? 1 : 0,
         JSON.stringify(genres),
         JSON.stringify(tags),
-        richDescription,
+        finalDescription,
         finalCoverUrl,
         book.coverGradient || "from-amber-700 to-stone-900",
         book.pages || 300,

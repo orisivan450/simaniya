@@ -613,6 +613,7 @@ async function fetchNliQuery(
       const yearMatch = rawDate.match(/\d{4}/);
       const publishedYear = yearMatch ? parseInt(yearMatch[0], 10) : 2024;
       const subject = readVal(item, "http://purl.org/dc/elements/1.1/subject");
+      const nliDesc = readVal(item, "http://purl.org/dc/elements/1.1/description");
       const publisher = readVal(item, "http://purl.org/dc/elements/1.1/publisher")
         .replace(/[\[\]]/g, "")
         .trim();
@@ -631,13 +632,18 @@ async function fetchNliQuery(
         `nli_${idx}_${title.slice(0, 10)}`;
       const cleanId = recordId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(-32);
 
-      const descParts: string[] = [];
-      if (publisher) descParts.push(`הוצאה: ${publisher}`);
-      if (subject) descParts.push(subject.split(";").slice(0, 3).join(" · "));
-      const description =
-        descParts.length > 0
-          ? `${descParts.join(" | ")} (הספרייה הלאומית של ישראל)`
-          : "ספר רשמי מתוך קטלוג הספרייה הלאומית של ישראל (NLI).";
+      let description = "";
+      if (nliDesc && nliDesc.length >= 40) {
+        description = nliDesc.trim();
+      } else {
+        const descParts: string[] = [];
+        if (publisher) descParts.push(`הוצאה: ${publisher}`);
+        if (subject) descParts.push(subject.split(";").slice(0, 3).join(" · "));
+        description =
+          descParts.length > 0
+            ? `${descParts.join(" | ")} (הספרייה הלאומית של ישראל)`
+            : "";
+      }
 
       results.push({
         id: `nli_${cleanId}`,
@@ -851,6 +857,131 @@ export async function resolveBookCoverUrl(
       if (hit?.cover_i) {
         return `https://covers.openlibrary.org/b/id/${hit.cover_i}-M.jpg`;
       }
+    }
+  } catch {
+    // ignore
+  }
+
+  return null;
+}
+
+/**
+ * Fetches a REAL book synopsis from external sources (never fabricates filler):
+ * 1. Hebrew Wikipedia (exact book title / "<title> (ספר)" / "<title> (רומן)")
+ * 2. Open Library Works API (publisher description)
+ * 3. Google Books API (if quota/key available)
+ */
+export async function fetchRealBookSynopsis(
+  title: string,
+  author?: string,
+  externalId?: string | null
+): Promise<string | null> {
+  const cleanTitle = title.split(":")[0].split("(")[0].trim();
+  if (!cleanTitle) return null;
+
+  // 1. Hebrew Wikipedia — strict title lookup (zero false positives!)
+  if (containsHebrew(cleanTitle)) {
+    const candidateTitles = [
+      cleanTitle,
+      `${cleanTitle} (ספר)`,
+      `${cleanTitle} (רומן)`,
+    ];
+    try {
+      const url = `https://he.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(
+        candidateTitles.join("|")
+      )}&prop=extracts&exintro=1&explaintext=1&exchars=1100&redirects=1&format=json`;
+      const res = await fetch(url, {
+        headers: { "User-Agent": "SimaniyaBookApp/1.0" },
+        signal: AbortSignal.timeout(4500),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          query?: {
+            pages?: Record<
+              string,
+              { pageid?: number; title?: string; extract?: string }
+            >;
+          };
+        };
+        const pages = Object.values(data.query?.pages ?? {}).filter(
+          (p) => p.pageid && p.extract && p.extract.trim().length >= 100
+        );
+        // Prefer pages whose extract clearly describes a book/novel
+        const bookPage = pages.find((p) => {
+          const ex = p.extract!;
+          return (
+            ex.includes("ספר") ||
+            ex.includes("רומן") ||
+            ex.includes("מותחן") ||
+            ex.includes("סופר") ||
+            ex.includes("מחבר") ||
+            ex.includes("יצא לאור") ||
+            ex.includes("הוצאת")
+          );
+        });
+        if (bookPage?.extract) {
+          return bookPage.extract.trim();
+        }
+      }
+    } catch {
+      // continue to Open Library
+    }
+  }
+
+  // 2. Open Library Works API (real publisher description)
+  try {
+    let workKey: string | null = null;
+    if (externalId?.startsWith("ol__works_")) {
+      workKey = `/works/${externalId.replace("ol__works_", "")}`;
+    } else {
+      const q =
+        author && author !== "מחבר לא ידוע" ? `${cleanTitle} ${author}` : cleanTitle;
+      const sr = await fetch(
+        `https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=3&fields=key,title`,
+        { signal: AbortSignal.timeout(4000) }
+      );
+      if (sr.ok) {
+        const sd = (await sr.json()) as { docs?: { key?: string; title?: string }[] };
+        const hit = sd.docs?.find((d) => d.key?.startsWith("/works/"));
+        if (hit?.key) workKey = hit.key;
+      }
+    }
+
+    if (workKey) {
+      const wr = await fetch(`https://openlibrary.org${workKey}.json`, {
+        signal: AbortSignal.timeout(4000),
+      });
+      if (wr.ok) {
+        const wd = (await wr.json()) as {
+          description?: string | { value?: string };
+        };
+        const rawDesc =
+          typeof wd.description === "string"
+            ? wd.description
+            : wd.description?.value;
+        if (rawDesc && rawDesc.trim().length >= 60) {
+          return rawDesc.trim().slice(0, 1100);
+        }
+      }
+    }
+  } catch {
+    // continue
+  }
+
+  // 3. Google Books API (if key or quota available)
+  try {
+    const gb = await searchGoogleBooks(
+      author && author !== "מחבר לא ידוע" ? `${cleanTitle} ${author}` : cleanTitle,
+      { limit: 3 }
+    );
+    const hit = gb.find(
+      (b) =>
+        b.description &&
+        b.description.length >= 80 &&
+        !b.description.includes("נטען בזמן אמת")
+    );
+    if (hit?.description) {
+      return hit.description;
     }
   } catch {
     // ignore
