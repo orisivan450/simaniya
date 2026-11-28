@@ -23,13 +23,14 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loadingTarget, setLoadingTarget] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const isBusy = loadingTarget !== null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    setLoading(true);
+    setLoadingTarget("submit");
     try {
       const endpoint =
         mode === "register" ? "/api/auth/register" : "/api/auth/login";
@@ -52,13 +53,13 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
     } catch {
       setError("שגיאת תקשורת, נסה שוב");
     } finally {
-      setLoading(false);
+      setLoadingTarget(null);
     }
   }
 
   async function handleDemoLogin(demoEmail: string) {
     setError(null);
-    setLoading(true);
+    setLoadingTarget(demoEmail);
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
@@ -72,7 +73,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
         setError(data.error || "לא ניתן להתחבר לחשבון ההדגמה");
       }
     } finally {
-      setLoading(false);
+      setLoadingTarget(null);
     }
   }
 
@@ -240,17 +241,21 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={isBusy}
               className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-bold shadow-sm disabled:opacity-50 transition cursor-pointer"
             >
-              {loading ? (
+              {loadingTarget === "submit" ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <ArrowLeft className="w-4 h-4" />
               )}
-              {mode === "register"
-                ? "צור חשבון ובחר ספרים שאהבת"
-                : "התחבר לסימנייה"}
+              {loadingTarget === "submit"
+                ? mode === "register"
+                  ? "יוצר חשבון..."
+                  : "מתחבר..."
+                : mode === "register"
+                  ? "צור חשבון ובחר ספרים שאהבת"
+                  : "התחבר לסימנייה"}
             </button>
           </form>
 
@@ -260,22 +265,30 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
               או התחבר מיד לאחד מחשבונות ההדגמה (סיסמה: <code className="font-mono">123456</code>):
             </p>
             <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => handleDemoLogin("ori@simaniya.co.il")}
-                className="px-3 py-2 rounded-xl border border-[#E8E2D9] bg-[#FAF8F5] hover:bg-amber-50 text-xs font-semibold text-stone-700 transition cursor-pointer"
-              >
-                אורי לוי (דמו)
-              </button>
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => handleDemoLogin("noa@simaniya.co.il")}
-                className="px-3 py-2 rounded-xl border border-[#E8E2D9] bg-[#FAF8F5] hover:bg-amber-50 text-xs font-semibold text-stone-700 transition cursor-pointer"
-              >
-                נועה כהן (דמו)
-              </button>
+              {[
+                { email: "ori@simaniya.co.il", label: "אורי לוי (דמו)" },
+                { email: "noa@simaniya.co.il", label: "נועה כהן (דמו)" },
+              ].map((demo) => {
+                const isThisLoading = loadingTarget === demo.email;
+                return (
+                  <button
+                    key={demo.email}
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => handleDemoLogin(demo.email)}
+                    className={`inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                      isThisLoading
+                        ? "border-amber-600 bg-amber-50 text-amber-900 ring-2 ring-amber-500/30 scale-[0.98]"
+                        : "border-[#E8E2D9] bg-[#FAF8F5] hover:bg-amber-50 text-stone-700 disabled:opacity-50"
+                    }`}
+                  >
+                    {isThisLoading && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700" />
+                    )}
+                    {isThisLoading ? "מתחבר..." : demo.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
