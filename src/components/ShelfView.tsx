@@ -5,6 +5,7 @@ import type { Book, ShelfStatus, TasteDNA, User, UserBook } from "@/lib/types";
 import { BookCover } from "./BookCover";
 import { StarRating } from "./StarRating";
 import { BulkAddReadBooksModal } from "./BulkAddReadBooksModal";
+import { ScanShelfModal } from "./ScanShelfModal";
 import {
   BookOpen,
   CheckCircle2,
@@ -12,6 +13,7 @@ import {
   Sparkles,
   Trash2,
   Plus,
+  Camera,
 } from "lucide-react";
 
 interface ShelfViewProps {
@@ -41,6 +43,7 @@ export function ShelfView({
 }: ShelfViewProps) {
   const [activeShelf, setActiveShelf] = useState<ShelfStatus>("read");
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [scanModalOpen, setScanModalOpen] = useState(false);
 
   const readList = shelf.filter((s) => s.status === "read");
   const readingList = shelf.filter((s) => s.status === "reading");
@@ -194,14 +197,24 @@ export function ShelfView({
           })}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setBulkModalOpen(true)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold shadow-xs transition cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          הוספת ספרים
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setScanModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-amber-300 hover:bg-amber-50 text-amber-900 text-sm font-semibold shadow-xs transition cursor-pointer"
+          >
+            <Camera className="w-4 h-4" />
+            סרוק מדף מתמונה
+          </button>
+          <button
+            type="button"
+            onClick={() => setBulkModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold shadow-xs transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            הוספת ספרים
+          </button>
+        </div>
       </div>
 
       {/* Books Grid */}
@@ -304,6 +317,16 @@ export function ShelfView({
         shelfStatusByBookId={shelfStatusByBookId}
         localBooks={localBooks}
         onBooksAdded={onRefresh}
+      />
+
+      <ScanShelfModal
+        open={scanModalOpen}
+        onClose={() => setScanModalOpen(false)}
+        userId={user.id}
+        defaultShelf={activeShelf}
+        onImported={async () => {
+          await onRefresh();
+        }}
       />
     </div>
   );
