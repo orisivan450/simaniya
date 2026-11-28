@@ -160,8 +160,14 @@ export function ShareFinishedBookModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/50 backdrop-blur-xs p-4">
-      <div className="bg-white rounded-2xl border border-[#E8E2D9] shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-950/50 backdrop-blur-xs p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-t-3xl sm:rounded-2xl border border-[#E8E2D9] shadow-2xl w-full max-w-xl max-h-[88dvh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="sticky top-0 bg-white/95 backdrop-blur-xs border-b border-[#E8E2D9] px-5 py-4 flex items-center justify-between z-10">
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-amber-100 text-amber-800">
@@ -185,7 +191,7 @@ export function ShareFinishedBookModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-5">
+        <form onSubmit={handleSubmit} className="p-5 space-y-5 flex-1 overflow-y-auto safe-bottom-lg">
           {/* Book picker */}
           {!selectedBook ? (
             <div className="space-y-3">

@@ -386,9 +386,9 @@ export function SimaniyaApp() {
   const demoUsers = allUsers.filter((u) => u.email?.endsWith("@simaniya.co.il"));
 
   return (
-    <div className="min-h-screen flex flex-col pb-20 md:pb-10">
+    <div className="min-h-[100dvh] flex flex-col pb-28 md:pb-10 overflow-x-hidden">
       {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-[#E8E2D9]">
+      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-[#E8E2D9] safe-top">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           {/* Logo */}
           <button
@@ -620,8 +620,8 @@ export function SimaniyaApp() {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#E8E2D9] px-2 py-1.5 flex items-center justify-around">
+      {/* Mobile Bottom Navigation (iOS Frosted Glass + Safe Area) */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/92 backdrop-blur-xl border-t border-[#E8E2D9] px-2 pt-2 safe-bottom flex items-center justify-around shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
@@ -630,14 +630,16 @@ export function SimaniyaApp() {
               key={item.id}
               type="button"
               onClick={() => setActiveTab(item.id)}
-              className={`relative flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-medium cursor-pointer ${
-                active ? "text-amber-800 font-bold" : "text-stone-500"
+              className={`relative flex flex-col items-center justify-center gap-0.5 min-w-[56px] min-h-[44px] px-2 py-1 rounded-xl text-[11px] font-medium cursor-pointer ${
+                active
+                  ? "text-amber-800 font-bold bg-amber-50/80"
+                  : "text-stone-500"
               }`}
             >
               <Icon className="w-5 h-5" />
               <span>{item.label.split(" ")[0]}</span>
               {item.badge ? (
-                <span className="absolute top-0 left-1 inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-amber-600 text-white text-[9px] font-bold">
+                <span className="absolute top-0.5 left-1.5 inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-amber-600 text-white text-[9px] font-bold">
                   {item.badge}
                 </span>
               ) : null}
@@ -679,9 +681,9 @@ export function SimaniyaApp() {
 
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 bg-stone-900 text-white px-4 py-2.5 rounded-full shadow-lg text-xs font-medium flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-amber-400" />
-          {toast}
+        <div className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-50 bg-stone-900 text-white px-4 py-2.5 rounded-full shadow-lg text-xs font-medium flex items-center gap-2 whitespace-nowrap max-w-[92vw]">
+          <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" />
+          <span className="truncate">{toast}</span>
         </div>
       )}
     </div>

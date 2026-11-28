@@ -322,8 +322,14 @@ export function NetworkView({
 
       {/* Taste Match & Friend Recommendations Modal */}
       {selectedReader && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl border border-[#E8E2D9] shadow-2xl w-full max-w-2xl max-h-[88vh] overflow-y-auto">
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-950/50 backdrop-blur-xs p-0 sm:p-4"
+          onClick={() => setSelectedReaderId(null)}
+        >
+          <div
+            className="bg-white rounded-t-3xl sm:rounded-2xl border border-[#E8E2D9] shadow-2xl w-full max-w-2xl max-h-[88dvh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="sticky top-0 bg-white/95 backdrop-blur-xs border-b border-[#E8E2D9] px-5 py-4 flex items-center justify-between z-10">
               <div className="flex items-center gap-3">
                 <div
@@ -354,7 +360,7 @@ export function NetworkView({
               </button>
             </div>
 
-            <div className="p-5 space-y-6">
+            <div className="p-5 space-y-6 flex-1 overflow-y-auto safe-bottom-lg">
               {/* Shared Books */}
               {selectedReader.sharedBooks.length > 0 && (
                 <div className="space-y-2.5">

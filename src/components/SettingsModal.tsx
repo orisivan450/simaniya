@@ -58,8 +58,14 @@ export function SettingsModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/50 backdrop-blur-xs p-4">
-      <div className="bg-white rounded-2xl border border-[#E8E2D9] shadow-2xl w-full max-w-lg max-h-[88vh] overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-950/50 backdrop-blur-xs p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-t-3xl sm:rounded-2xl border border-[#E8E2D9] shadow-2xl w-full max-w-lg max-h-[88dvh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="sticky top-0 bg-white/95 backdrop-blur-xs border-b border-[#E8E2D9] px-5 py-4 flex items-center justify-between z-10">
           <div className="flex items-center gap-2.5">
@@ -84,7 +90,7 @@ export function SettingsModal({
           </button>
         </div>
 
-        <div className="p-5 space-y-6">
+        <div className="p-5 space-y-6 flex-1 overflow-y-auto">
           {/* Theme Mode */}
           <div className="space-y-2.5">
             <label className="text-xs font-bold text-stone-800 flex items-center gap-1.5">
@@ -275,7 +281,7 @@ export function SettingsModal({
         </div>
 
         {/* Footer */}
-        <div className="border-t border-[#E8E2D9] px-5 py-3.5 flex items-center justify-between">
+        <div className="border-t border-[#E8E2D9] px-5 pt-3.5 safe-bottom-lg flex items-center justify-between bg-white shrink-0">
           <button
             type="button"
             onClick={() => onChange(DEFAULT_APP_SETTINGS)}

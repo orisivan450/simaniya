@@ -225,9 +225,9 @@ export function OnboardingView({
   }
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] pb-28">
+    <div className="min-h-[100dvh] bg-[#FAF8F5] pb-36">
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#E8E2D9]">
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#E8E2D9] safe-top">
         <div className="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-amber-700 text-white flex items-center justify-center">
@@ -551,7 +551,7 @@ export function OnboardingView({
       </main>
 
       {/* Sticky Bottom Action Bar */}
-      <div className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E8E2D9] p-4 shadow-lg">
+      <div className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E8E2D9] px-4 pt-3 safe-bottom-lg shadow-lg">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="text-xs text-stone-600">
             {error ? (

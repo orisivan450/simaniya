@@ -152,11 +152,11 @@ export function BookDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/55 backdrop-blur-xs p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-950/55 backdrop-blur-xs p-0 sm:p-5"
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-3xl border border-[#E8E2D9] shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto"
+        className="bg-white rounded-t-3xl sm:rounded-3xl border border-[#E8E2D9] shadow-2xl w-full max-w-2xl max-h-[88dvh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Bar */}
@@ -186,7 +186,7 @@ export function BookDetailModal({
           </button>
         </div>
 
-        <div className="p-5 sm:p-6 space-y-6">
+        <div className="p-5 sm:p-6 space-y-6 flex-1 overflow-y-auto safe-bottom-lg">
           {/* Book Hero */}
           <div className="flex flex-col sm:flex-row gap-5">
             <div className="mx-auto sm:mx-0">

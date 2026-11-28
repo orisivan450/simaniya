@@ -335,8 +335,14 @@ export function ScanShelfModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/55 backdrop-blur-xs p-3 sm:p-5">
-      <div className="bg-white rounded-3xl border border-[#E8E2D9] shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-950/55 backdrop-blur-xs p-0 sm:p-5"
+      onClick={handleClose}
+    >
+      <div
+        className="bg-white rounded-t-3xl sm:rounded-3xl border border-[#E8E2D9] shadow-2xl w-full max-w-2xl max-h-[88dvh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="border-b border-[#E8E2D9] px-5 py-4 flex items-center justify-between bg-white">
           <div className="flex items-center gap-2.5">
@@ -810,7 +816,7 @@ export function ScanShelfModal({
         </div>
 
         {/* Footer */}
-        <div className="border-t border-[#E8E2D9] px-5 py-3.5 bg-white flex items-center justify-between gap-3">
+        <div className="border-t border-[#E8E2D9] px-5 pt-3.5 safe-bottom-lg bg-white flex items-center justify-between gap-3 shrink-0">
           <span className="text-xs text-stone-500">
             {uncertainItems.length > 0
               ? `ממתינים לאישור שלך: ${uncertainItems.length} ספרים`
