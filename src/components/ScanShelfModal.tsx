@@ -107,7 +107,7 @@ export function ScanShelfModal({
   open,
   onClose,
   userId,
-  defaultShelf = "read",
+  defaultShelf = "want_to_read",
   onImported,
 }: ScanShelfModalProps) {
   const cameraInputRef = useRef<HTMLInputElement>(null);

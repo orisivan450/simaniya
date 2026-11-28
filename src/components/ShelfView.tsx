@@ -336,7 +336,7 @@ export function ShelfView({
         open={scanModalOpen}
         onClose={() => setScanModalOpen(false)}
         userId={user.id}
-        defaultShelf={activeShelf === "real_map" ? "read" : activeShelf}
+        defaultShelf="want_to_read"
         onImported={async () => {
           await onRefresh();
         }}
