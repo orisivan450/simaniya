@@ -865,11 +865,49 @@ export async function resolveBookCoverUrl(
   return null;
 }
 
+function cleanWikiExtract(raw: string, maxChars = 1500): string {
+  // Cut off before references/external links/see also sections
+  const stopSections = [
+    "== קישורים חיצוניים ==",
+    "== הערות שוליים ==",
+    "== ראו גם ==",
+    "== לקריאה נוספת ==",
+    "== פרסים ==",
+    "== עיבודים ==",
+  ];
+  let text = raw;
+  for (const marker of stopSections) {
+    const idx = text.indexOf(marker);
+    if (idx !== -1) {
+      text = text.slice(0, idx);
+    }
+  }
+
+  // Format Wikipedia headings cleanly (e.g. "== עלילה ==" -> "עלילה:")
+  text = text
+    .replace(/={2,4}\s*([^=\n]+?)\s*={2,4}/g, "\n$1:")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  // Trim cleanly at the last full sentence boundary within maxChars
+  if (text.length > maxChars) {
+    const sliced = text.slice(0, maxChars);
+    const lastPeriod = Math.max(
+      sliced.lastIndexOf("."),
+      sliced.lastIndexOf("!"),
+      sliced.lastIndexOf("?")
+    );
+    text = lastPeriod > 400 ? sliced.slice(0, lastPeriod + 1) : sliced;
+  }
+
+  return text.trim();
+}
+
 /**
- * Fetches a REAL book synopsis from external sources (never fabricates filler):
- * 1. Hebrew Wikipedia (exact book title / "<title> (ספר)" / "<title> (רומן)")
- * 2. Open Library Works API (publisher description)
- * 3. Google Books API (if quota/key available)
+ * Fetches a REAL, detailed book synopsis (10+ lines when available) from external sources:
+ * 1. Hebrew Wikipedia (full intro + עלילה/plot section, cleanly formatted without mid-word cutoffs)
+ * 2. Open Library Works API (full publisher description)
+ * 3. Google Books API (full publisher description)
  */
 export async function fetchRealBookSynopsis(
   title: string,
@@ -879,7 +917,7 @@ export async function fetchRealBookSynopsis(
   const cleanTitle = title.split(":")[0].split("(")[0].trim();
   if (!cleanTitle) return null;
 
-  // 1. Hebrew Wikipedia — strict title lookup (zero false positives!)
+  // 1. Hebrew Wikipedia — full intro + plot section (no exintro=1!)
   if (containsHebrew(cleanTitle)) {
     const candidateTitles = [
       cleanTitle,
@@ -889,10 +927,10 @@ export async function fetchRealBookSynopsis(
     try {
       const url = `https://he.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(
         candidateTitles.join("|")
-      )}&prop=extracts&exintro=1&explaintext=1&exchars=1100&redirects=1&format=json`;
+      )}&prop=extracts&explaintext=1&redirects=1&format=json`;
       const res = await fetch(url, {
         headers: { "User-Agent": "SimaniyaBookApp/1.0" },
-        signal: AbortSignal.timeout(4500),
+        signal: AbortSignal.timeout(5000),
       });
       if (res.ok) {
         const data = (await res.json()) as {
@@ -906,7 +944,6 @@ export async function fetchRealBookSynopsis(
         const pages = Object.values(data.query?.pages ?? {}).filter(
           (p) => p.pageid && p.extract && p.extract.trim().length >= 100
         );
-        // Prefer pages whose extract clearly describes a book/novel
         const bookPage = pages.find((p) => {
           const ex = p.extract!;
           return (
@@ -920,7 +957,7 @@ export async function fetchRealBookSynopsis(
           );
         });
         if (bookPage?.extract) {
-          return bookPage.extract.trim();
+          return cleanWikiExtract(bookPage.extract, 1600);
         }
       }
     } catch {
@@ -938,7 +975,7 @@ export async function fetchRealBookSynopsis(
         author && author !== "מחבר לא ידוע" ? `${cleanTitle} ${author}` : cleanTitle;
       const sr = await fetch(
         `https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=3&fields=key,title`,
-        { signal: AbortSignal.timeout(4000) }
+        { signal: AbortSignal.timeout(4500) }
       );
       if (sr.ok) {
         const sd = (await sr.json()) as { docs?: { key?: string; title?: string }[] };
@@ -949,7 +986,7 @@ export async function fetchRealBookSynopsis(
 
     if (workKey) {
       const wr = await fetch(`https://openlibrary.org${workKey}.json`, {
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(4500),
       });
       if (wr.ok) {
         const wd = (await wr.json()) as {
@@ -960,7 +997,7 @@ export async function fetchRealBookSynopsis(
             ? wd.description
             : wd.description?.value;
         if (rawDesc && rawDesc.trim().length >= 60) {
-          return rawDesc.trim().slice(0, 1100);
+          return cleanWikiExtract(rawDesc, 1600);
         }
       }
     }

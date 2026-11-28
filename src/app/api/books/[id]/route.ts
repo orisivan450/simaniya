@@ -35,10 +35,10 @@ export async function GET(
   const cleanedDesc = stripGenericSynopsisFiller(details.book.description);
   let finalDesc = cleanedDesc;
 
-  // 2. If description is short (< 220 chars) or just catalog metadata, fetch REAL synopsis from Wikipedia / Open Library / Google Books
+  // 2. If description is short (< 500 chars) or just catalog metadata, fetch full REAL synopsis (intro + plot)
   const needsRealSynopsis =
     !cleanedDesc ||
-    cleanedDesc.length < 220 ||
+    cleanedDesc.length < 500 ||
     cleanedDesc.startsWith("נושאים:") ||
     cleanedDesc.startsWith("הוצאה:") ||
     cleanedDesc.includes("ממאגר Open Library") ||
