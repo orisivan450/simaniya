@@ -176,6 +176,69 @@ export function RecommendationsView({
                     ))}
                   </div>
 
+                  {/* Algorithm Breakdown Toggle for #1 Spotlight */}
+                  <div className="space-y-2 text-right">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedId(
+                          expandedId === recommendations[0].book.id
+                            ? null
+                            : recommendations[0].book.id
+                        )
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-600 hover:text-stone-900 cursor-pointer"
+                    >
+                      <SlidersHorizontal className="w-3 h-3" />
+                      איך האלגוריתם חישב את ההתאמה?
+                      {expandedId === recommendations[0].book.id ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+
+                    {expandedId === recommendations[0].book.id && (
+                      <div className="rounded-xl bg-white/85 border border-orange-200 p-3 space-y-2 text-xs">
+                        {[
+                          {
+                            label: "התאמה לטעם ולספרים שקראת",
+                            val: recommendations[0].breakdown.contentScore,
+                            color: "bg-amber-600",
+                          },
+                          {
+                            label: "חדש בשוק (2025–2026)",
+                            val: recommendations[0].breakdown.newReleaseScore,
+                            color: "bg-orange-500",
+                          },
+                          {
+                            label: "חברים בעלי טעם דומה שאהבו",
+                            val: recommendations[0].breakdown.friendLovedScore,
+                            color: "bg-emerald-600",
+                          },
+                          {
+                            label: "מומלץ לחברים בעלי טעם דומה",
+                            val: recommendations[0].breakdown.friendAlgoScore,
+                            color: "bg-teal-600",
+                          },
+                        ].map((row) => (
+                          <div key={row.label} className="space-y-1">
+                            <div className="flex justify-between text-[11px] text-stone-600">
+                              <span>{row.label}</span>
+                              <span className="font-semibold">{row.val}%</span>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-stone-200 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${row.color}`}
+                                style={{ width: `${Math.max(4, row.val)}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
                     <button
                       type="button"
@@ -220,7 +283,8 @@ export function RecommendationsView({
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {recommendations.slice(1).map((rec) => {
-            const { book, matchPercent, reasons, userShelfStatus } = rec;
+            const { book, matchPercent, reasons, breakdown, userShelfStatus } = rec;
+            const isExpanded = expandedId === book.id;
             const isSaved = userShelfStatus === "want_to_read";
             const isBusy = busyBookId === book.id;
 
@@ -281,17 +345,74 @@ export function RecommendationsView({
                 </div>
 
                 {/* Explainable Reasons */}
-                <div className="flex flex-wrap gap-1.5">
-                  {reasons.map((r, idx) => (
-                    <span
-                      key={idx}
-                      className={`inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-full border ${
-                        reasonBadgeStyle[r.type] || reasonBadgeStyle.taste
-                      }`}
-                    >
-                      {r.label}
-                    </span>
-                  ))}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {reasons.map((r, idx) => (
+                      <span
+                        key={idx}
+                        className={`inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-full border ${
+                          reasonBadgeStyle[r.type] || reasonBadgeStyle.taste
+                        }`}
+                      >
+                        {r.label}
+                      </span>
+                    ))}
+                  </div>
+
+                  {/* Algorithm Breakdown Toggle */}
+                  <button
+                    type="button"
+                    onClick={() => setExpandedId(isExpanded ? null : book.id)}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-500 hover:text-stone-800 cursor-pointer"
+                  >
+                    <SlidersHorizontal className="w-3 h-3" />
+                    איך האלגוריתם חישב את ההתאמה?
+                    {isExpanded ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+
+                  {isExpanded && (
+                    <div className="rounded-xl bg-[#FAF8F5] border border-[#E8E2D9] p-3 space-y-2 text-xs">
+                      {[
+                        {
+                          label: "התאמה לטעם ולספרים שקראת",
+                          val: breakdown.contentScore,
+                          color: "bg-amber-600",
+                        },
+                        {
+                          label: "חדש בשוק (2025–2026)",
+                          val: breakdown.newReleaseScore,
+                          color: "bg-orange-500",
+                        },
+                        {
+                          label: "חברים בעלי טעם דומה שאהבו",
+                          val: breakdown.friendLovedScore,
+                          color: "bg-emerald-600",
+                        },
+                        {
+                          label: "מומלץ לחברים בעלי טעם דומה",
+                          val: breakdown.friendAlgoScore,
+                          color: "bg-teal-600",
+                        },
+                      ].map((row) => (
+                        <div key={row.label} className="space-y-1">
+                          <div className="flex justify-between text-[11px] text-stone-600">
+                            <span>{row.label}</span>
+                            <span className="font-semibold">{row.val}%</span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-stone-200 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${row.color}`}
+                              style={{ width: `${Math.max(4, row.val)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Actions */}
