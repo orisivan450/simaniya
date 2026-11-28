@@ -345,7 +345,7 @@ export function ScanShelfModal({
             </span>
             <div>
               <h2 className="font-bold text-stone-900 text-base">
-                סריקת מדף ספרים מתמונה (AI)
+                זיהוי ספרים מתמונה (AI)
               </h2>
               <p className="text-xs text-stone-500">
                 צלם או העלה תמונה של המדף — אזהה ספרים ברורים ואשאל אותך על מה שלא בטוח
