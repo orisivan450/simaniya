@@ -903,11 +903,106 @@ function cleanWikiExtract(raw: string, maxChars = 1500): string {
   return text.trim();
 }
 
+async function extractMarc520FromUrl(marcUrl: string): Promise<string | null> {
+  try {
+    const res = await fetch(marcUrl, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return null;
+    const xml = await res.text();
+    const matches = [...xml.matchAll(/<datafield[^>]*tag="520"[^>]*>([\s\S]*?)<\/datafield>/g)];
+    if (matches.length === 0) return null;
+
+    const parts = matches
+      .map((m) =>
+        m[1]
+          .replace(/<[^>]+>/g, " ")
+          .replace(/&quot;/g, '"')
+          .replace(/&apos;/g, "'")
+          .replace(/&amp;/g, "&")
+          .replace(/&lt;/g, "<")
+          .replace(/&gt;/g, ">")
+          .replace(/\s+/g, " ")
+          .trim()
+      )
+      .filter((t) => t.length >= 40);
+
+    if (parts.length === 0) return null;
+    // Prefer Hebrew back-cover summary
+    const hebrewSummary = parts.find((p) => containsHebrew(p)) || parts[0];
+    return hebrewSummary.replace(/\s*--\s*מן המעטפת האחורית\.?$/, "").trim();
+  } catch {
+    return null;
+  }
+}
+
+async function fetchNliBackCoverSynopsis(
+  title: string,
+  externalId?: string | null
+): Promise<string | null> {
+  // 1. Direct MARC fetch if we already have the NLI numeric recordId (fast, 0 API quota!)
+  const directMatch = externalId?.match(/^nli_(\d{10,25})$/);
+  if (directMatch) {
+    const summary = await extractMarc520FromUrl(
+      `https://iiif.nli.org.il/IIIFv21/marc/bib/${directMatch[1]}`
+    );
+    if (summary) return summary;
+  }
+
+  // 2. Otherwise search NLI by title to find the recordid(s) with MARC 520
+  const apiKey = process.env.NLI_API_KEY;
+  if (!apiKey) return null;
+
+  const cleanTitle = title.split(":")[0].split("(")[0].trim();
+  const url = `https://api.nli.org.il/openlibrary/search?api_key=${encodeURIComponent(
+    apiKey
+  )}&query=title,contains,${encodeURIComponent(cleanTitle)}&material_type=books&items_per_page=8`;
+
+  try {
+    let res = await fetch(url, { signal: AbortSignal.timeout(7000) });
+    if (res.status >= 500) {
+      await new Promise((r) => setTimeout(r, 250));
+      res = await fetch(url, { signal: AbortSignal.timeout(7000) });
+    }
+    if (!res.ok) return null;
+    const data = (await res.json()) as Record<string, unknown>[];
+    if (!Array.isArray(data)) return null;
+
+    const normTarget = normalizeHebrewText(cleanTitle);
+    const matchingMarcUrls: string[] = [];
+
+    for (const item of data) {
+      const titleArr = item["http://purl.org/dc/elements/1.1/title"] as
+        | { "@value"?: string }[]
+        | undefined;
+      const rawT = cleanNliTitle(titleArr?.[0]?.["@value"] || "");
+      const normT = normalizeHebrewText(rawT);
+      if (!normT) continue;
+      if (normT === normTarget || normT.includes(normTarget) || normTarget.includes(normT)) {
+        const marcArr = item["http://purl.org/dc/elements/1.1/linkToMarc"] as
+          | { "@id"?: string }[]
+          | undefined;
+        const marcUrl = marcArr?.[0]?.["@id"];
+        if (marcUrl) matchingMarcUrls.push(marcUrl);
+      }
+    }
+
+    // Check up to 3 matching NLI editions for MARC 520 back-cover synopsis
+    for (const marcUrl of matchingMarcUrls.slice(0, 3)) {
+      const summary = await extractMarc520FromUrl(marcUrl);
+      if (summary) return summary;
+    }
+  } catch {
+    // fall through to Wikipedia
+  }
+
+  return null;
+}
+
 /**
  * Fetches a REAL, detailed book synopsis (10+ lines when available) from external sources:
- * 1. Hebrew Wikipedia (full intro + עלילה/plot section, cleanly formatted without mid-word cutoffs)
- * 2. Open Library Works API (full publisher description)
- * 3. Google Books API (full publisher description)
+ * 1. National Library of Israel MARC Field 520 (official Hebrew back-cover publisher synopsis!)
+ * 2. Hebrew Wikipedia (full intro + עלילה/plot section)
+ * 3. Open Library Works API (full publisher description)
+ * 4. Google Books API (full publisher description)
  */
 export async function fetchRealBookSynopsis(
   title: string,
@@ -917,7 +1012,13 @@ export async function fetchRealBookSynopsis(
   const cleanTitle = title.split(":")[0].split("(")[0].trim();
   if (!cleanTitle) return null;
 
-  // 1. Hebrew Wikipedia — full intro + plot section (no exintro=1!)
+  // 1. NLI MARC Field 520 — Official Hebrew Back-Cover Synopsis!
+  const nliBackCover = await fetchNliBackCoverSynopsis(cleanTitle, externalId);
+  if (nliBackCover && nliBackCover.length >= 100) {
+    return nliBackCover;
+  }
+
+  // 2. Hebrew Wikipedia — full intro + plot section (no exintro=1!)
   if (containsHebrew(cleanTitle)) {
     const candidateTitles = [
       cleanTitle,
