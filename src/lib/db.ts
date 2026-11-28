@@ -114,6 +114,29 @@ async function initSchema(client: Client) {
         content TEXT NOT NULL,
         created_at TEXT NOT NULL
       )`,
+      `CREATE TABLE IF NOT EXISTS bookcase_maps (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL DEFAULT 'ארון הספרים שלי',
+        rows_count INTEGER NOT NULL,
+        cols_count INTEGER NOT NULL,
+        sections_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS bookcase_slots (
+        id TEXT PRIMARY KEY,
+        map_id TEXT NOT NULL REFERENCES bookcase_maps(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        shelf_row INTEGER NOT NULL,
+        shelf_col INTEGER NOT NULL,
+        position_index INTEGER NOT NULL,
+        book_id TEXT REFERENCES books(id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        author TEXT NOT NULL DEFAULT '',
+        spine_color TEXT NOT NULL DEFAULT '#78350F',
+        created_at TEXT NOT NULL
+      )`,
     ],
     "write"
   );

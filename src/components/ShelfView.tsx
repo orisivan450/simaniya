@@ -6,6 +6,7 @@ import { BookCover } from "./BookCover";
 import { StarRating } from "./StarRating";
 import { BulkAddReadBooksModal } from "./BulkAddReadBooksModal";
 import { ScanShelfModal } from "./ScanShelfModal";
+import { RealBookshelfMapView } from "./RealBookshelfMapView";
 import {
   BookOpen,
   CheckCircle2,
@@ -14,6 +15,7 @@ import {
   Trash2,
   Plus,
   Camera,
+  MapPin,
 } from "lucide-react";
 
 interface ShelfViewProps {
@@ -41,7 +43,7 @@ export function ShelfView({
   onSelectBook,
   onRefresh,
 }: ShelfViewProps) {
-  const [activeShelf, setActiveShelf] = useState<ShelfStatus>("read");
+  const [activeShelf, setActiveShelf] = useState<ShelfStatus | "real_map">("read");
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
   const [scanModalOpen, setScanModalOpen] = useState(false);
 
@@ -176,6 +178,11 @@ export function ShelfView({
               label: `רוצה לקרוא (${wantList.length})`,
               icon: Bookmark,
             },
+            {
+              id: "real_map" as const,
+              label: "מפת הארון האמיתי",
+              icon: MapPin,
+            },
           ].map((t) => {
             const Icon = t.icon;
             const active = activeShelf === t.id;
@@ -217,8 +224,14 @@ export function ShelfView({
         </div>
       </div>
 
-      {/* Books Grid */}
-      {currentList.length === 0 ? (
+      {/* Books Grid OR Real Bookshelf Map */}
+      {activeShelf === "real_map" ? (
+        <RealBookshelfMapView
+          userId={user.id}
+          onSelectBook={onSelectBook}
+          onShelfUpdated={onRefresh}
+        />
+      ) : currentList.length === 0 ? (
         <div className="rounded-2xl bg-white border border-[#E8E2D9] p-10 text-center text-sm text-stone-500">
           אין עדיין ספרים במדף הזה.
         </div>
@@ -313,7 +326,7 @@ export function ShelfView({
         open={bulkModalOpen}
         onClose={() => setBulkModalOpen(false)}
         userId={user.id}
-        initialShelf={activeShelf}
+        initialShelf={activeShelf === "real_map" ? "read" : activeShelf}
         shelfStatusByBookId={shelfStatusByBookId}
         localBooks={localBooks}
         onBooksAdded={onRefresh}
@@ -323,7 +336,7 @@ export function ShelfView({
         open={scanModalOpen}
         onClose={() => setScanModalOpen(false)}
         userId={user.id}
-        defaultShelf={activeShelf}
+        defaultShelf={activeShelf === "real_map" ? "read" : activeShelf}
         onImported={async () => {
           await onRefresh();
         }}
