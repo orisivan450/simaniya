@@ -268,13 +268,6 @@ export function RecommendationsView({
                         </>
                       )}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onSelectBook(recommendations[0].book)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#E8E2D9] hover:bg-stone-50 text-stone-700 text-xs font-semibold cursor-pointer"
-                    >
-                      קרא תקציר וספרים דומים
-                    </button>
                   </div>
                 </div>
               </div>
