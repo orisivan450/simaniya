@@ -18,6 +18,7 @@ export interface AppSettings {
   fontSize: "normal" | "large" | "xlarge";
   density: "comfortable" | "compact";
   headingFont: "serif" | "sans";
+  bodyFont: "rubik" | "assistant" | "serif";
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -26,6 +27,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   fontSize: "normal",
   density: "comfortable",
   headingFont: "serif",
+  bodyFont: "rubik",
 };
 
 export function applyAppSettings(settings: AppSettings) {
@@ -36,6 +38,7 @@ export function applyAppSettings(settings: AppSettings) {
   root.dataset.fontSize = settings.fontSize;
   root.dataset.density = settings.density;
   root.dataset.headingFont = settings.headingFont;
+  root.dataset.bodyFont = settings.bodyFont || "rubik";
 }
 
 interface SettingsModalProps {
@@ -188,6 +191,37 @@ export function SettingsModal({
                       className={`w-3.5 h-3.5 rounded-full ${c.swatch} shrink-0`}
                     />
                     {c.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Hebrew Font Family */}
+          <div className="space-y-2.5">
+            <label className="text-xs font-bold text-stone-800 flex items-center gap-1.5">
+              <Type className="w-4 h-4 text-amber-700" />
+              גופן עברי ראשי
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: "rubik" as const, label: "עגול ונעים (Rubik)" },
+                { id: "assistant" as const, label: "נקי (Assistant)" },
+                { id: "serif" as const, label: "ספרותי (Frank Ruhl)" },
+              ].map((f) => {
+                const active = (settings.bodyFont || "rubik") === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => update("bodyFont", f.id)}
+                    className={`py-2 px-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                      active
+                        ? "bg-stone-900 text-white border-stone-900"
+                        : "border-[#E8E2D9] text-stone-700 hover:bg-stone-50"
+                    }`}
+                  >
+                    {f.label}
                   </button>
                 );
               })}

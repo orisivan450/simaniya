@@ -84,9 +84,11 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
         <div className="bg-gradient-to-br from-stone-900 via-stone-800 to-amber-950 text-white p-8 md:p-10 flex flex-col justify-between gap-8">
           <div className="space-y-6">
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-amber-600 text-white flex items-center justify-center shadow-md">
-                <BookMarked className="w-6 h-6" />
-              </div>
+              <img
+                src="/simaniya-logo.png"
+                alt="סימנייה"
+                className="w-12 h-12 rounded-2xl object-cover shadow-md ring-1 ring-white/20"
+              />
               <div>
                 <h1 className="font-serif font-bold text-2xl leading-none">
                   סימנייה

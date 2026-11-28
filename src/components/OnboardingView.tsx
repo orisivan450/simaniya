@@ -230,9 +230,11 @@ export function OnboardingView({
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#E8E2D9] safe-top">
         <div className="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-700 text-white flex items-center justify-center">
-              <BookMarked className="w-5 h-5" />
-            </div>
+            <img
+              src="/simaniya-logo.png"
+              alt="סימנייה"
+              className="w-10 h-10 rounded-xl object-cover shadow-xs ring-1 ring-black/10 shrink-0"
+            />
             <div>
               <h1 className="font-serif font-bold text-lg text-stone-900 leading-none">
                 שלום {user.name.split(" ")[0]}! בוא נכייל את האלגוריתם שלך

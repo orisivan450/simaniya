@@ -121,8 +121,105 @@ export function RecommendationsView({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {recommendations.map((rec) => {
+        <div className="space-y-5">
+          {/* Featured #1 Top Pick Spotlight Card */}
+          {recommendations[0] && (
+            <div className="rounded-3xl bg-gradient-to-l from-amber-50/90 via-white to-white border border-amber-200/90 p-5 sm:p-6 shadow-sm hover:shadow-md transition">
+              <div className="flex flex-col sm:flex-row gap-5 items-center sm:items-start">
+                <button
+                  type="button"
+                  onClick={() => onSelectBook(recommendations[0].book)}
+                  className="shrink-0 cursor-pointer focus:outline-none"
+                >
+                  <BookCover book={recommendations[0].book} size="lg" />
+                </button>
+                <div className="flex-1 min-w-0 space-y-2.5 text-center sm:text-right">
+                  <div className="flex flex-wrap items-center justify-center sm:justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-700 text-white px-3 py-1 text-xs font-bold shadow-xs">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      הבחירה המושלמת עבורך (#1)
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4F0] border border-[#C3E4DA] px-3 py-1 text-xs font-extrabold text-[#1F5446]">
+                      {recommendations[0].matchPercent}% התאמה לטעם שלך
+                    </span>
+                  </div>
+
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => onSelectBook(recommendations[0].book)}
+                      className="font-serif font-bold text-2xl text-stone-900 hover:text-amber-800 transition cursor-pointer"
+                    >
+                      {recommendations[0].book.title}
+                    </button>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      {recommendations[0].book.author} ·{" "}
+                      {recommendations[0].book.publishedYear} ·{" "}
+                      {recommendations[0].book.pages} עמ&apos;
+                    </p>
+                  </div>
+
+                  <p className="text-sm text-stone-600 line-clamp-2 leading-relaxed">
+                    {recommendations[0].book.description}
+                  </p>
+
+                  <div className="flex flex-wrap justify-center sm:justify-start gap-1.5">
+                    {recommendations[0].reasons.map((r, idx) => (
+                      <span
+                        key={idx}
+                        className={`inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-full border ${
+                          reasonBadgeStyle[r.type] || reasonBadgeStyle.taste
+                        }`}
+                      >
+                        {r.label}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleShelfClick(
+                          recommendations[0].book.id,
+                          recommendations[0].userShelfStatus === "want_to_read"
+                            ? "remove"
+                            : "want_to_read"
+                        )
+                      }
+                      className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                        recommendations[0].userShelfStatus === "want_to_read"
+                          ? "bg-amber-100 text-amber-900 border border-amber-300"
+                          : "bg-stone-900 text-white hover:bg-stone-800"
+                      }`}
+                    >
+                      {recommendations[0].userShelfStatus === "want_to_read" ? (
+                        <>
+                          <BookmarkCheck className="w-4 h-4" />
+                          ברשימת הקריאה
+                        </>
+                      ) : (
+                        <>
+                          <Bookmark className="w-4 h-4" />
+                          רוצה לקרוא
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectBook(recommendations[0].book)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#E8E2D9] hover:bg-stone-50 text-stone-700 text-xs font-semibold cursor-pointer"
+                    >
+                      קרא תקציר וספרים דומים
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {recommendations.slice(1).map((rec) => {
             const { book, matchPercent, reasons, breakdown, userShelfStatus } = rec;
             const isExpanded = expandedId === book.id;
             const isSaved = userShelfStatus === "want_to_read";
@@ -307,6 +404,7 @@ export function RecommendationsView({
               </article>
             );
           })}
+          </div>
         </div>
       )}
     </div>

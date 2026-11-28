@@ -32,7 +32,7 @@ export function BookCover({
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden shadow-md ring-1 ring-black/10 select-none ${sizeClasses}`}
+      className={`relative shrink-0 overflow-hidden book-3d ring-1 ring-black/10 select-none ${sizeClasses}`}
     >
       {showImage ? (
         <div className="relative w-full h-full">

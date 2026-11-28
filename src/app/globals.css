@@ -14,7 +14,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-heebo), "Heebo", system-ui, sans-serif;
+  --font-sans: var(--font-rubik), "Rubik", system-ui, sans-serif;
   --font-serif: var(--font-serif-he), "Frank Ruhl Libre", Georgia, serif;
 }
 
@@ -22,9 +22,19 @@ html,
 body {
   background-color: var(--background);
   color: var(--foreground);
+  font-family: var(--font-rubik), "Rubik", system-ui, sans-serif;
+  line-height: 1.6;
   transition: background-color 0.2s ease, color 0.2s ease;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
+}
+
+/* User-selectable Hebrew font families */
+html[data-body-font="assistant"] body {
+  font-family: var(--font-assistant), "Assistant", system-ui, sans-serif !important;
+}
+html[data-body-font="serif"] body {
+  font-family: var(--font-serif-he), "Frank Ruhl Libre", Georgia, serif !important;
 }
 
 /* Prevent iOS Safari auto-zoom on inputs (< 16px triggers zoom on iPhone) */
@@ -66,7 +76,23 @@ html[data-font-size="xlarge"] {
 
 /* === Modern Heading Font Option === */
 html[data-heading-font="sans"] .font-serif {
-  font-family: var(--font-heebo), "Heebo", system-ui, sans-serif !important;
+  font-family: var(--font-rubik), "Rubik", system-ui, sans-serif !important;
+}
+
+/* Subtle 3D Book Cover Depth */
+.book-3d {
+  box-shadow:
+    -3px 6px 14px rgba(28, 25, 23, 0.2),
+    -1px 2px 4px rgba(28, 25, 23, 0.14),
+    inset -3px 0 6px rgba(255, 255, 255, 0.18),
+    inset 2px 0 4px rgba(0, 0, 0, 0.18);
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+}
+.book-3d:hover {
+  transform: translateY(-2px) rotateY(-4deg);
+  box-shadow:
+    -6px 12px 22px rgba(28, 25, 23, 0.26),
+    -2px 4px 6px rgba(28, 25, 23, 0.16);
 }
 
 /* === Compact Density === */
