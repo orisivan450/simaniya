@@ -15,6 +15,7 @@ import {
   Pencil,
   Sparkles,
   LayoutGrid,
+  List,
   Plus,
   RefreshCw,
 } from "lucide-react";
@@ -143,8 +144,9 @@ export function RealBookshelfMapView({
   const [newManualTitle, setNewManualTitle] = useState("");
   const [newManualAuthor, setNewManualAuthor] = useState("");
 
-  // Search "איפה הספר בארון?"
+  // Search "איפה הספר בארון?" + display mode (wooden shelf vs ordered list)
   const [findQuery, setFindQuery] = useState("");
+  const [mapViewMode, setMapViewMode] = useState<"wooden" | "list">("wooden");
 
   const loadMap = useCallback(async () => {
     setLoading(true);
@@ -545,7 +547,34 @@ export function RealBookshelfMapView({
               <strong>{slots.length}</strong> ספרים ממופים לפי הסדר האמיתי
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Wooden Shelf vs Ordered List Toggle */}
+            <div className="inline-flex items-center rounded-xl bg-[#FAF8F5] border border-[#E8E2D9] p-0.5">
+              <button
+                type="button"
+                onClick={() => setMapViewMode("wooden")}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  mapViewMode === "wooden"
+                    ? "bg-stone-900 text-white"
+                    : "text-stone-600 hover:bg-stone-100"
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                מדף עץ
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapViewMode("list")}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  mapViewMode === "list"
+                    ? "bg-stone-900 text-white"
+                    : "text-stone-600 hover:bg-stone-100"
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                רשימה
+              </button>
+            </div>
             {nextUnscanned && !activeSection && (
               <button
                 type="button"
@@ -937,7 +966,7 @@ export function RealBookshelfMapView({
                         </button>
                       </div>
 
-                      {/* Visual Book Spines Standing on the Shelf! */}
+                      {/* Visual Wooden Shelf OR Ordered List */}
                       {secSlots.length === 0 ? (
                         <button
                           type="button"
@@ -947,9 +976,46 @@ export function RealBookshelfMapView({
                           <Camera className="w-4 h-4" />
                           <span>לחץ לצילום ומיפוי חלק זה</span>
                         </button>
+                      ) : mapViewMode === "list" ? (
+                        <div className="space-y-1.5">
+                          {secSlots.map((slot) => {
+                            const isHighlighted = matchedSlotIds.has(slot.id);
+                            return (
+                              <button
+                                key={slot.id}
+                                type="button"
+                                onClick={() => {
+                                  if (slot.book) onSelectBook(slot.book);
+                                }}
+                                className={`w-full text-right rounded-xl border px-3 py-2 flex items-center gap-2.5 transition cursor-pointer ${
+                                  isHighlighted
+                                    ? "bg-amber-50 border-amber-400 ring-2 ring-amber-400/40"
+                                    : "bg-[#FAF8F5] border-[#E8E2D9] hover:bg-amber-50/60"
+                                }`}
+                              >
+                                <span
+                                  className="w-6 h-7 rounded-md text-white text-[10px] font-bold flex items-center justify-center shrink-0"
+                                  style={{ backgroundColor: slot.spineColor }}
+                                >
+                                  #{slot.positionIndex}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <p className="font-serif font-bold text-xs text-stone-900 truncate">
+                                    {slot.title}
+                                  </p>
+                                  {slot.author && (
+                                    <p className="text-[11px] text-stone-500 truncate">
+                                      {slot.author}
+                                    </p>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
                       ) : (
-                        <div className="space-y-1">
-                          <div className="flex items-end gap-1.5 overflow-x-auto pb-1.5 min-h-[124px]">
+                        <div className="space-y-0">
+                          <div className="flex items-end gap-1.5 overflow-x-auto pb-1 min-h-[124px] px-1">
                             {secSlots.map((slot) => {
                               const isHighlighted = matchedSlotIds.has(slot.id);
                               return (
@@ -961,7 +1027,7 @@ export function RealBookshelfMapView({
                                   }}
                                   title={`${slot.title}${slot.author ? ` · ${slot.author}` : ""} (מיקום #${slot.positionIndex} מימין)`}
                                   style={{ backgroundColor: slot.spineColor }}
-                                  className={`relative w-10 h-28 rounded-t-md rounded-b-xs text-white px-1 py-1.5 flex flex-col items-center justify-between shadow-sm shrink-0 transition cursor-pointer hover:-translate-y-1 ${
+                                  className={`relative w-10 h-28 rounded-t-md rounded-b-xs text-white px-1 py-1.5 flex flex-col items-center justify-between shadow-md shrink-0 transition cursor-pointer hover:-translate-y-1.5 ${
                                     isHighlighted
                                       ? "ring-4 ring-amber-400 -translate-y-2 scale-105 z-10 animate-pulse"
                                       : "ring-1 ring-black/15"
@@ -983,8 +1049,9 @@ export function RealBookshelfMapView({
                               );
                             })}
                           </div>
-                          {/* Wooden shelf plank */}
-                          <div className="h-2.5 rounded-full bg-gradient-to-b from-amber-800/80 to-amber-950/90 shadow-inner" />
+                          {/* Realistic 3D Wooden Shelf Plank */}
+                          <div className="h-3 rounded-t-sm rounded-b-md bg-gradient-to-b from-[#C69763] via-[#9C6B3B] to-[#734A22] shadow-[0_6px_12px_-3px_rgba(68,40,15,0.45)] border-t border-[#DFB786]/60" />
+                          <div className="h-1 mx-2 bg-gradient-to-b from-black/15 to-transparent rounded-b-full" />
                         </div>
                       )}
                     </div>

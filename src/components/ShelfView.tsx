@@ -16,9 +16,6 @@ import {
   Plus,
   Camera,
   MapPin,
-  LayoutGrid,
-  List,
-  Star,
 } from "lucide-react";
 
 interface ShelfViewProps {
@@ -47,7 +44,6 @@ export function ShelfView({
   onRefresh,
 }: ShelfViewProps) {
   const [activeShelf, setActiveShelf] = useState<ShelfStatus | "real_map">("read");
-  const [viewMode, setViewMode] = useState<"bookshelf" | "cards">("bookshelf");
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
   const [scanModalOpen, setScanModalOpen] = useState(false);
 
@@ -209,36 +205,6 @@ export function ShelfView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {activeShelf !== "real_map" && (
-            <div className="inline-flex items-center rounded-xl bg-white border border-[#E8E2D9] p-0.5 shadow-xs">
-              <button
-                type="button"
-                onClick={() => setViewMode("bookshelf")}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  viewMode === "bookshelf"
-                    ? "bg-stone-900 text-white"
-                    : "text-stone-600 hover:bg-stone-100"
-                }`}
-                title="תצוגת מדף עץ חזותי"
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                מדף עץ
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("cards")}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  viewMode === "cards"
-                    ? "bg-stone-900 text-white"
-                    : "text-stone-600 hover:bg-stone-100"
-                }`}
-                title="תצוגת כרטיסים מפורטים"
-              >
-                <List className="w-3.5 h-3.5" />
-                רשימה
-              </button>
-            </div>
-          )}
           <button
             type="button"
             onClick={() => setScanModalOpen(true)}
@@ -268,68 +234,6 @@ export function ShelfView({
       ) : currentList.length === 0 ? (
         <div className="rounded-2xl bg-white border border-[#E8E2D9] p-10 text-center text-sm text-stone-500">
           אין עדיין ספרים במדף הזה.
-        </div>
-      ) : viewMode === "bookshelf" ? (
-        /* Visual Wooden Bookshelf View */
-        <div className="rounded-3xl bg-white border border-[#E8E2D9] p-4 sm:p-6 shadow-xs space-y-8">
-          {Array.from(
-            { length: Math.ceil(currentList.length / 5) },
-            (_, rowIdx) => {
-              const rowBooks = currentList.slice(rowIdx * 5, rowIdx * 5 + 5);
-              return (
-                <div key={rowIdx} className="space-y-0">
-                  {/* Books standing on the wooden plank */}
-                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 sm:gap-5 px-2 sm:px-4 items-end">
-                    {rowBooks.map((ub) => {
-                      if (!ub.book) return null;
-                      const book = ub.book;
-                      return (
-                        <button
-                          key={ub.id}
-                          type="button"
-                          onClick={() => onSelectBook(book)}
-                          className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
-                        >
-                          <div className="relative transition-transform duration-200 group-hover:-translate-y-2 group-hover:scale-[1.03] drop-shadow-[0_10px_10px_rgba(28,25,23,0.28)]">
-                            <BookCover book={book} size="md" showNewBadge={false} />
-                            {/* Rating Pill Badge on Corner */}
-                            {ub.rating ? (
-                              <span className="absolute -top-2 -right-2 inline-flex items-center gap-0.5 rounded-full bg-stone-900 text-amber-400 px-2 py-0.5 text-[11px] font-extrabold shadow-md ring-2 ring-white">
-                                <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                                {ub.rating}
-                              </span>
-                            ) : null}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Realistic 3D Wooden Shelf Plank */}
-                  <div className="relative mt-1">
-                    <div className="h-3.5 rounded-t-sm rounded-b-md bg-gradient-to-b from-[#C69763] via-[#9C6B3B] to-[#734A22] shadow-[0_8px_16px_-4px_rgba(68,40,15,0.45)] border-t border-[#DFB786]/60" />
-                    <div className="h-1.5 mx-3 bg-gradient-to-b from-black/15 to-transparent rounded-b-full" />
-                  </div>
-
-                  {/* Subtle titles row below the plank */}
-                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 sm:gap-5 px-2 sm:px-4 pt-1.5">
-                    {rowBooks.map((ub) =>
-                      ub.book ? (
-                        <div key={`t-${ub.id}`} className="text-center min-w-0">
-                          <p className="text-[11px] font-bold text-stone-800 truncate">
-                            {ub.book.title}
-                          </p>
-                          <p className="text-[10px] text-stone-400 truncate">
-                            {ub.book.author}
-                          </p>
-                        </div>
-                      ) : null
-                    )}
-                  </div>
-                </div>
-              );
-            }
-          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
