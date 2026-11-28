@@ -1027,6 +1027,86 @@ export async function fetchRealBookSynopsis(
   return null;
 }
 
+const authorSearchCache = new Map<string, { ts: number; books: Book[] }>();
+
+/**
+ * Searches external big catalogs (NLI, Open Library, Google Books) for other books by the same author.
+ */
+export async function searchBooksByAuthorExternal(
+  author: string,
+  excludeTitle: string,
+  limit = 6
+): Promise<Book[]> {
+  const cleanAuthor = author.replace(/[-־]/g, " ").trim();
+  if (!cleanAuthor || cleanAuthor === "מחבר לא ידוע" || cleanAuthor.length < 2) {
+    return [];
+  }
+
+  const cacheKey = `${cleanAuthor.toLowerCase()}::${normalizeHebrewText(excludeTitle)}`;
+  const cached = authorSearchCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+    return cached.books.slice(0, limit);
+  }
+
+  const [nliBooks, olBooks, gbBooks] = await Promise.all([
+    fetchNliQuery("any", cleanAuthor, 20),
+    searchOpenLibrary(cleanAuthor, { limit: 12 }),
+    searchGoogleBooks(`inauthor:${cleanAuthor}`, { limit: 6 }),
+  ]);
+
+  const normExclude = normalizeHebrewText(excludeTitle);
+  const authorTokens = normalizeHebrewText(cleanAuthor)
+    .split(" ")
+    .filter((t) => t.length >= 2);
+  const lastToken = authorTokens[authorTokens.length - 1] || "";
+
+  const merged = new Map<string, Book>();
+  for (const b of [...nliBooks, ...gbBooks, ...olBooks]) {
+    const normTitle = normalizeHebrewText(b.title);
+    if (!normTitle || normTitle === normExclude) continue;
+    if (normTitle.includes(normExclude) && normExclude.length >= 6) continue;
+
+    // Confirm the candidate actually belongs to this author (last name matches phonetically or directly)
+    const normBookAuthor = normalizeHebrewText(b.author);
+    const phBookAuthor = phoneticHebrew(normBookAuthor);
+    const phLast = phoneticHebrew(lastToken);
+    if (
+      lastToken &&
+      !normBookAuthor.includes(lastToken) &&
+      !phBookAuthor.includes(phLast) &&
+      containsHebrew(cleanAuthor) === containsHebrew(b.author)
+    ) {
+      continue;
+    }
+
+    if (!merged.has(normTitle)) {
+      const withCover: Book = b.coverUrl
+        ? b
+        : {
+            ...b,
+            coverUrl: pickCopyrightSafeBackdrop(b.genres, b.tags, b.title),
+          };
+      merged.set(normTitle, withCover);
+    }
+  }
+
+  const results = Array.from(merged.values())
+    .sort((a, b) => {
+      // Prefer Hebrew titles first, then newer publications
+      const aHe = containsHebrew(a.title) ? 1 : 0;
+      const bHe = containsHebrew(b.title) ? 1 : 0;
+      if (aHe !== bHe) return bHe - aHe;
+      return b.publishedYear - a.publishedYear;
+    })
+    .slice(0, limit);
+
+  if (results.length > 0) {
+    authorSearchCache.set(cacheKey, { ts: Date.now(), books: results });
+  }
+
+  return results;
+}
+
 export async function enrichBookByQuery(query: string): Promise<Book | null> {
   const trimmed = query.trim();
   if (!trimmed) return null;

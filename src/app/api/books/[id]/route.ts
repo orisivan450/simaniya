@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { dbRun } from "@/lib/db";
 import { getBookDetailsWithSimilar } from "@/lib/recommendations";
-import { fetchRealBookSynopsis } from "@/lib/bookApi";
+import {
+  fetchRealBookSynopsis,
+  normalizeHebrewText,
+  searchBooksByAuthorExternal,
+} from "@/lib/bookApi";
 import {
   pickCopyrightSafeBackdrop,
   stripGenericSynopsisFiller,
@@ -61,6 +65,31 @@ export async function GET(
       finalDesc,
       details.book.id,
     ]);
+  }
+
+  // 3. Always search the big external catalogs (NLI / Open Library / Google Books) for more books by the same author
+  if (
+    details.bySameAuthor.length < 6 &&
+    details.book.author &&
+    details.book.author !== "מחבר לא ידוע"
+  ) {
+    const externalByAuthor = await searchBooksByAuthorExternal(
+      details.book.author,
+      details.book.title,
+      6
+    );
+    const existingNormTitles = new Set([
+      normalizeHebrewText(details.book.title),
+      ...details.bySameAuthor.map((b) => normalizeHebrewText(b.title)),
+    ]);
+    for (const extBook of externalByAuthor) {
+      const nt = normalizeHebrewText(extBook.title);
+      if (!existingNormTitles.has(nt)) {
+        existingNormTitles.add(nt);
+        details.bySameAuthor.push(extBook);
+      }
+      if (details.bySameAuthor.length >= 6) break;
+    }
   }
 
   return NextResponse.json(details);

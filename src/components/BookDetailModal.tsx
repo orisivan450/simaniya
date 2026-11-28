@@ -65,6 +65,7 @@ export function BookDetailModal({
 }: BookDetailModalProps) {
   const [details, setDetails] = useState<BookDetailResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [importingBookId, setImportingBookId] = useState<string | null>(null);
   const [history, setHistory] = useState<Book[]>([]);
   const [busyAction, setBusyAction] = useState(false);
 
@@ -101,9 +102,27 @@ export function BookDetailModal({
   const isReading = myStatus === "reading";
   const isRead = myStatus === "read";
 
-  function handleDrillToBook(nextBook: Book) {
+  async function handleDrillToBook(nextBook: Book) {
     if (book) {
       setHistory((prev) => [...prev, book]);
+    }
+    // If clicked book came live from NLI / Open Library / Google Books, import it automatically first!
+    if (nextBook.source !== "local") {
+      setImportingBookId(nextBook.id);
+      try {
+        const res = await fetch("/api/books/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ book: nextBook }),
+        });
+        const data = (await res.json()) as { id?: string };
+        if (res.ok && data.id) {
+          onSelectBook({ ...nextBook, id: data.id, source: "local" });
+          return;
+        }
+      } finally {
+        setImportingBookId(null);
+      }
     }
     onSelectBook(nextBook);
   }
@@ -349,28 +368,46 @@ export function BookDetailModal({
 
                 {details.bySameAuthor.length === 0 ? (
                   <p className="text-xs text-stone-500 bg-[#FAF8F5] border border-[#E8E2D9] rounded-xl px-3.5 py-3">
-                    אין כרגע ספרים נוספים של {displayBook.author} במאגר המקומי. תוכל לחפש את שם הסופר בלשונית &quot;גילוי וחיפוש&quot; כדי לייבא ספרים נוספים שלו מהספרייה הלאומית.
+                    לא נמצאו כרגע ספרים נוספים מאת {displayBook.author} בספרייה הלאומית או ב-Open Library.
                   </p>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {details.bySameAuthor.map((b) => (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() => handleDrillToBook(b)}
-                        className="text-right rounded-xl bg-[#FAF8F5] hover:bg-amber-50/70 border border-[#E8E2D9] hover:border-amber-300 p-2.5 flex items-center gap-3 transition cursor-pointer"
-                      >
-                        <BookCover book={b} size="sm" showNewBadge={false} />
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <p className="font-serif font-bold text-sm text-stone-900 truncate">
-                            {b.title}
-                          </p>
-                          <p className="text-[11px] text-stone-500">
-                            {b.publishedYear} · {b.genres[0]}
-                          </p>
-                        </div>
-                      </button>
-                    ))}
+                    {details.bySameAuthor.map((b) => {
+                      const isImporting = importingBookId === b.id;
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          disabled={isImporting}
+                          onClick={() => handleDrillToBook(b)}
+                          className="text-right rounded-xl bg-[#FAF8F5] hover:bg-amber-50/70 border border-[#E8E2D9] hover:border-amber-300 p-2.5 flex items-center gap-3 transition cursor-pointer"
+                        >
+                          <BookCover book={b} size="sm" showNewBadge={false} />
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <p className="font-serif font-bold text-sm text-stone-900 truncate">
+                              {b.title}
+                            </p>
+                            <p className="text-[11px] text-stone-500 flex items-center gap-1.5 flex-wrap">
+                              <span>
+                                {b.publishedYear} · {b.genres[0]}
+                              </span>
+                              {b.source !== "local" && (
+                                <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200">
+                                  {b.source === "nli"
+                                    ? "הספרייה הלאומית"
+                                    : b.source === "google_books"
+                                      ? "Google Books"
+                                      : "Open Library"}
+                                </span>
+                              )}
+                            </p>
+                          </div>
+                          {isImporting && (
+                            <Loader2 className="w-4 h-4 animate-spin text-amber-700 shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </section>
