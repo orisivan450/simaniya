@@ -97,17 +97,47 @@ function tokenMatchesHaystack(
   if (phToken.length >= 3 && phoneticHebrew(fullHaystack).includes(phToken)) {
     return true;
   }
-  if (token.length < 4) return false;
+  if (token.length < 3) return false;
   const maxAllowed = token.length >= 6 ? 2 : 1;
   return haystackWords.some((w) => {
     if (w.startsWith(token)) return true;
     const phW = phoneticHebrew(w);
     if (phW.startsWith(phToken)) return true;
-    if (phW.length >= 4 && editDistance(phToken, phW, maxAllowed) <= maxAllowed) {
+    if (phW.length >= 3 && editDistance(phToken, phW, maxAllowed) <= maxAllowed) {
       return true;
     }
     return false;
   });
+}
+
+/**
+ * Matches a book's author against an author query with full Hebrew typo tolerance:
+ * - phonetic homophones (ט<->ת, א<->ע, כ/ק/ח, ס<->ש, יי/וו)
+ * - Levenshtein edit distance (e.g. "דויד"/"דוד", "שליו"/"שלו", "גרוסמן"/"גרוסמאן")
+ * - reversed word order ("גרוסמן דויד" == "דויד גרוסמן")
+ */
+export function matchesAuthorQuery(bookAuthor: string, authorQuery: string): boolean {
+  const trimmed = authorQuery.trim();
+  if (!trimmed) return true;
+  if (!bookAuthor || bookAuthor === "מחבר לא ידוע") return false;
+
+  const lower = trimmed.toLowerCase();
+  if (bookAuthor.toLowerCase().includes(lower)) return true;
+
+  const qTokens = normalizeHebrewText(trimmed).split(" ").filter(Boolean);
+  if (qTokens.length === 0) return true;
+
+  const normAuthor = normalizeHebrewText(bookAuthor);
+  const authorWords = normAuthor.split(" ").filter(Boolean);
+
+  const matched = qTokens.filter((tok) =>
+    tokenMatchesHaystack(tok, authorWords, normAuthor)
+  ).length;
+
+  const required =
+    qTokens.length <= 2 ? qTokens.length : Math.ceil(qTokens.length * 0.65);
+
+  return matched >= required;
 }
 
 /**
@@ -140,44 +170,203 @@ export async function suggestHebrewSpelling(query: string): Promise<string | nul
   }
 }
 
-export function scoreSearchRelevance(book: Book, query: string): number {
-  const trimmed = query.trim();
-  if (!trimmed) return 0;
+/**
+ * Automatic Hebrew author spell-correction:
+ * 1. Checks known local authors for phonetic / fuzzy typo match (instant, 0ms).
+ * 2. Falls back to Hebrew Wikipedia search suggestion + close author article title
+ *    (handles cases like "אתגר קרט" -> "אתגר קרת", "אשקול נבו" -> "אשכול נבו",
+ *    "מאיר שליו" -> "מאיר שלו", "עמוס אוז" -> "עמוס עוז").
+ */
+export async function suggestHebrewAuthorSpelling(
+  authorQuery: string,
+  knownAuthors: string[] = []
+): Promise<string | null> {
+  const trimmed = authorQuery.trim();
+  if (!trimmed || trimmed.length < 2) return null;
 
   const normQ = normalizeHebrewText(trimmed);
+  const qTokens = normQ.split(" ").filter(Boolean);
+  if (qTokens.length === 0) return null;
+
+  // 1. Check known local authors first for exact match (no correction needed) or close typo match
+  for (const author of knownAuthors) {
+    if (!author || author === "מחבר לא ידוע") continue;
+    const normA = normalizeHebrewText(author);
+    if (normA === normQ || author.toLowerCase().includes(trimmed.toLowerCase())) {
+      return null; // Already spelled accurately for a known author
+    }
+  }
+
+  let bestLocalMatch: { author: string; dist: number } | null = null;
+  for (const author of knownAuthors) {
+    if (!author || author === "מחבר לא ידוע") continue;
+    if (!matchesAuthorQuery(author, trimmed)) continue;
+    const normA = normalizeHebrewText(author);
+    const aTokens = normA.split(" ").filter(Boolean);
+    // Prefer same-ish word count so a single first-name doesn't auto-rewrite to a random full name unless close
+    if (qTokens.length >= 2 || aTokens.length === qTokens.length) {
+      const dist = editDistance(normQ, normA, 4);
+      if (dist > 0 && (!bestLocalMatch || dist < bestLocalMatch.dist)) {
+        bestLocalMatch = { author, dist };
+      }
+    }
+  }
+  if (bestLocalMatch) {
+    return bestLocalMatch.author;
+  }
+
+  // 2. Hebrew Wikipedia suggestion + top author title check
+  if (!containsHebrew(trimmed) || trimmed.length < 3) return null;
+  try {
+    const url = `https://he.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+      trimmed
+    )}&srinfo=suggestion&srlimit=3&format=json`;
+    const res = await fetch(url, {
+      headers: { "User-Agent": "SimaniyaBookApp/1.0" },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      query?: {
+        searchinfo?: { suggestion?: string };
+        search?: { title?: string; snippet?: string }[];
+      };
+    };
+
+    const suggestion = data.query?.searchinfo?.suggestion?.trim();
+    if (
+      suggestion &&
+      normalizeHebrewText(suggestion) !== normQ
+    ) {
+      return suggestion;
+    }
+
+    // Helper to check if a Wikipedia search hit title is a close phonetic/fuzzy match for the author query
+    const findCloseWikiTitle = (
+      hits: { title?: string; snippet?: string }[]
+    ): string | null => {
+      for (const hit of hits) {
+        const cleanTitle = (hit.title || "").replace(/\s*\(.*?\)\s*/g, "").trim();
+        if (!cleanTitle || !containsHebrew(cleanTitle)) continue;
+        const normTitle = normalizeHebrewText(cleanTitle);
+        if (normTitle === normQ) return null; // Already spelled accurately!
+        const titleTokens = normTitle.split(" ").filter(Boolean);
+        if (titleTokens.length !== qTokens.length) continue;
+
+        const allClose = qTokens.every((qt, idx) => {
+          const tt = titleTokens[idx];
+          const phQ = phoneticHebrew(qt);
+          const phT = phoneticHebrew(tt);
+          return phQ === phT || editDistance(phQ, phT, 2) <= 2;
+        });
+        if (allClose) {
+          return cleanTitle;
+        }
+      }
+      return null;
+    };
+
+    const directHit = findCloseWikiTitle(data.query?.search ?? []);
+    if (directHit) return directHit;
+
+    // 3. Fallback: Wikipedia CirrusSearch `intitle:word~` catches Hebrew author typos
+    // where Wikipedia doesn't emit a `suggestion` (e.g. "אתגר קרט" -> "אתגר קרת", "יוכי ברנדז" -> "יוכי ברנדס")
+    const fuzzyQuery = trimmed
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((w) => (w.length >= 2 ? `intitle:${w}~` : w))
+      .join(" ");
+    const fuzzyUrl = `https://he.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+      fuzzyQuery
+    )}&srlimit=5&format=json`;
+    const fuzzyRes = await fetch(fuzzyUrl, {
+      headers: { "User-Agent": "SimaniyaBookApp/1.0" },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (fuzzyRes.ok) {
+      const fuzzyData = (await fuzzyRes.json()) as {
+        query?: { search?: { title?: string; snippet?: string }[] };
+      };
+      const fuzzyHit = findCloseWikiTitle(fuzzyData.query?.search ?? []);
+      if (fuzzyHit) return fuzzyHit;
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+export function scoreSearchRelevance(
+  book: Book,
+  query: string,
+  authorQuery?: string
+): number {
+  const trimmed = query.trim();
+  const trimmedAuthor = (authorQuery || "").trim();
+  if (!trimmed && !trimmedAuthor) return 0;
+
   const normTitle = normalizeHebrewText(book.title);
   const normAuthor = normalizeHebrewText(book.author);
-  const qTokens = normQ.split(" ").filter(Boolean);
   const titleWords = normTitle.split(" ").filter(Boolean);
   const authorWords = normAuthor.split(" ").filter(Boolean);
 
   let score = 0;
 
-  if (normTitle === normQ) {
-    score += 1000;
-  } else if (normTitle.startsWith(normQ)) {
-    score += 680;
-  } else if (normTitle.includes(normQ)) {
-    score += 500;
-  }
+  if (trimmed) {
+    const normQ = normalizeHebrewText(trimmed);
+    const qTokens = normQ.split(" ").filter(Boolean);
 
-  if (qTokens.length > 0) {
-    const matchedInTitle = qTokens.filter((t) =>
-      tokenMatchesHaystack(t, titleWords, normTitle)
-    ).length;
-    if (matchedInTitle === qTokens.length) {
-      score += 360;
-    } else {
-      score += matchedInTitle * 85;
+    if (normTitle === normQ) {
+      score += 1000;
+    } else if (normTitle.startsWith(normQ)) {
+      score += 680;
+    } else if (normTitle.includes(normQ)) {
+      score += 500;
     }
 
-    const matchedInAuthor = qTokens.filter((t) =>
-      tokenMatchesHaystack(t, authorWords, normAuthor)
-    ).length;
-    if (matchedInAuthor === qTokens.length && normAuthor !== "מחבר לא ידוע") {
-      score += 240;
-    } else {
-      score += matchedInAuthor * 60;
+    if (qTokens.length > 0) {
+      const matchedInTitle = qTokens.filter((t) =>
+        tokenMatchesHaystack(t, titleWords, normTitle)
+      ).length;
+      if (matchedInTitle === qTokens.length) {
+        score += 360;
+      } else {
+        score += matchedInTitle * 85;
+      }
+
+      const matchedInAuthor = qTokens.filter((t) =>
+        tokenMatchesHaystack(t, authorWords, normAuthor)
+      ).length;
+      if (matchedInAuthor === qTokens.length && normAuthor !== "מחבר לא ידוע") {
+        score += 240;
+      } else {
+        score += matchedInAuthor * 60;
+      }
+    }
+  }
+
+  if (trimmedAuthor) {
+    const normAQ = normalizeHebrewText(trimmedAuthor);
+    const aqTokens = normAQ.split(" ").filter(Boolean);
+
+    if (normAuthor === normAQ) {
+      score += 700;
+    } else if (normAuthor.includes(normAQ)) {
+      score += 540;
+    }
+
+    if (aqTokens.length > 0) {
+      const matchedAuthorTokens = aqTokens.filter((t) =>
+        tokenMatchesHaystack(t, authorWords, normAuthor)
+      ).length;
+      if (matchedAuthorTokens === aqTokens.length) {
+        score += 420;
+      } else if (matchedAuthorTokens > 0) {
+        score += matchedAuthorTokens * 140;
+      } else {
+        score -= 220;
+      }
     }
   }
 
@@ -195,15 +384,28 @@ export function scoreSearchRelevance(book: Book, query: string): number {
   ) {
     score += 35;
   }
-  if (containsHebrew(trimmed) && containsHebrew(book.title)) {
+  if (
+    (containsHebrew(trimmed) || containsHebrew(trimmedAuthor)) &&
+    containsHebrew(book.title)
+  ) {
     score += 60;
   }
 
   return score;
 }
 
-export function matchesBookQuery(book: Book, query: string): boolean {
+export function matchesBookQuery(
+  book: Book,
+  query: string,
+  authorQuery?: string
+): boolean {
   const trimmed = query.trim();
+  const trimmedAuthor = (authorQuery || "").trim();
+
+  if (trimmedAuthor && !matchesAuthorQuery(book.author, trimmedAuthor)) {
+    return false;
+  }
+
   if (!trimmed) return true;
 
   const lower = trimmed.toLowerCase();
@@ -444,25 +646,54 @@ function mapOpenLibraryDoc(doc: OpenLibraryDoc, fallbackGenre?: string): Book {
 
 async function searchOpenLibrary(
   query: string,
-  options?: { newOnly?: boolean; limit?: number; fallbackGenre?: string }
+  options?: { newOnly?: boolean; limit?: number; fallbackGenre?: string; author?: string }
 ): Promise<Book[]> {
   const limit = options?.limit ?? 12;
-  const qStr = options?.newOnly
-    ? `${query} first_publish_year:[2023 TO 2026]`
-    : query;
+  const trimmedQ = query.trim();
+  const trimmedAuthor = (options?.author || "").trim();
+  if (!trimmedQ && !trimmedAuthor) return [];
+
   const fields =
     "key,title,author_name,first_publish_year,subject,cover_i,number_of_pages_median,language,editions,editions.title,editions.language";
-  const url = `https://openlibrary.org/search.json?q=${encodeURIComponent(
-    qStr
-  )}&limit=${limit}&fields=${fields}`;
+
+  const params = new URLSearchParams();
+  if (trimmedQ && trimmedAuthor) {
+    params.set("title", trimmedQ);
+    params.set("author", trimmedAuthor);
+  } else if (trimmedAuthor) {
+    params.set("author", trimmedAuthor);
+  } else {
+    const qStr = options?.newOnly
+      ? `${trimmedQ} first_publish_year:[2023 TO 2026]`
+      : trimmedQ;
+    params.set("q", qStr);
+  }
+  params.set("limit", String(limit));
+  params.set("fields", fields);
+
+  const url = `https://openlibrary.org/search.json?${params.toString()}`;
 
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
     if (!res.ok) return [];
     const data = (await res.json()) as { docs?: OpenLibraryDoc[] };
-    if (!data.docs) return [];
+    const docs = data.docs ?? [];
 
-    return data.docs
+    // Fallback to broad `q` search if strict title+author returned 0 results
+    if (docs.length === 0 && trimmedAuthor) {
+      const combined = [trimmedQ, trimmedAuthor].filter(Boolean).join(" ");
+      const fallbackUrl = `https://openlibrary.org/search.json?q=${encodeURIComponent(
+        combined
+      )}&limit=${limit}&fields=${fields}`;
+      const fbRes = await fetch(fallbackUrl, { signal: AbortSignal.timeout(5000) });
+      if (!fbRes.ok) return [];
+      const fbData = (await fbRes.json()) as { docs?: OpenLibraryDoc[] };
+      return (fbData.docs ?? [])
+        .filter((d) => d.title && d.title.trim().length > 1)
+        .map((d) => mapOpenLibraryDoc(d, options?.fallbackGenre));
+    }
+
+    return docs
       .filter((d) => d.title && d.title.trim().length > 1)
       .map((d) => mapOpenLibraryDoc(d, options?.fallbackGenre));
   } catch {
@@ -472,12 +703,24 @@ async function searchOpenLibrary(
 
 async function searchGoogleBooks(
   query: string,
-  options?: { newOnly?: boolean; limit?: number }
+  options?: { newOnly?: boolean; limit?: number; author?: string }
 ): Promise<Book[]> {
   const apiKey = process.env.GOOGLE_BOOKS_API_KEY;
   const limit = options?.limit ?? 8;
-  const isHe = containsHebrew(query);
-  const qParam = options?.newOnly ? `${query} 2025 OR 2026` : query;
+  const trimmedQ = query.trim();
+  const trimmedAuthor = (options?.author || "").trim();
+  if (!trimmedQ && !trimmedAuthor) return [];
+
+  const isHe = containsHebrew(trimmedQ) || containsHebrew(trimmedAuthor);
+  let qParam = trimmedQ;
+  if (trimmedAuthor) {
+    qParam = trimmedQ
+      ? `${trimmedQ} inauthor:${trimmedAuthor}`
+      : `inauthor:${trimmedAuthor}`;
+  }
+  if (options?.newOnly) {
+    qParam = `${qParam} 2025 OR 2026`;
+  }
   const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(
     qParam
   )}${isHe ? "&langRestrict=he" : ""}&maxResults=${limit}${
@@ -568,22 +811,26 @@ function parseNliPages(rawFormat: string): number {
 }
 
 async function fetchNliQuery(
-  field: "title" | "any",
+  field: "title" | "creator" | "any",
   query: string,
   limit: number,
   fallbackGenre?: string
 ): Promise<Book[]> {
   const apiKey = process.env.NLI_API_KEY;
   if (!apiKey) return [];
-  const url = `https://api.nli.org.il/openlibrary/search?api_key=${encodeURIComponent(
-    apiKey
-  )}&query=${field},contains,${encodeURIComponent(query)}&material_type=books&items_per_page=${limit}`;
+  const buildUrl = (n: number) =>
+    `https://api.nli.org.il/openlibrary/search?api_key=${encodeURIComponent(
+      apiKey
+    )}&query=${field},contains,${encodeURIComponent(query)}&material_type=books&items_per_page=${n}`;
 
   try {
-    let res = await fetch(url, { signal: AbortSignal.timeout(9000) });
+    let res = await fetch(buildUrl(limit), { signal: AbortSignal.timeout(9000) });
     if (res.status >= 500) {
       await new Promise((r) => setTimeout(r, 250));
-      res = await fetch(url, { signal: AbortSignal.timeout(9000) });
+      // NLI proxy can 502 on large page sizes for prolific authors — retry with smaller page size
+      res = await fetch(buildUrl(Math.min(limit, 12)), {
+        signal: AbortSignal.timeout(9000),
+      });
     }
     if (!res.ok) return [];
     const data = (await res.json()) as Record<string, unknown>[];
@@ -674,15 +921,53 @@ async function fetchNliQuery(
 
 async function searchNationalLibraryOfIsrael(
   query: string,
-  options?: { limit?: number; fallbackGenre?: string }
+  options?: { limit?: number; fallbackGenre?: string; author?: string }
 ): Promise<Book[]> {
-  // Always fetch 25 candidates from NLI so exact title matches aren't cut off before relevance sorting
+  // Always fetch 25 candidates from NLI so exact matches aren't cut off before relevance sorting
   const fetchLimit = Math.max(25, options?.limit ?? 25);
-  const titleMatches = await fetchNliQuery("title", query, fetchLimit, options?.fallbackGenre);
+  const trimmedQ = query.trim();
+  const trimmedAuthor = (options?.author || "").trim();
+
+  if (!trimmedQ && trimmedAuthor) {
+    const creatorLimit = Math.min(15, Math.max(12, options?.limit ?? 12));
+    const creatorMatches = await fetchNliQuery(
+      "creator",
+      trimmedAuthor,
+      creatorLimit,
+      options?.fallbackGenre
+    );
+    if (creatorMatches.length >= 6) {
+      return creatorMatches;
+    }
+    const anyMatches = await fetchNliQuery(
+      "any",
+      trimmedAuthor,
+      creatorLimit,
+      options?.fallbackGenre
+    );
+    const seen = new Set(creatorMatches.map((b) => b.id));
+    return [...creatorMatches, ...anyMatches.filter((b) => !seen.has(b.id))];
+  }
+
+  if (trimmedQ && trimmedAuthor) {
+    const [titleMatches, combinedMatches] = await Promise.all([
+      fetchNliQuery("title", trimmedQ, fetchLimit, options?.fallbackGenre),
+      fetchNliQuery(
+        "any",
+        `${trimmedQ} ${trimmedAuthor}`,
+        fetchLimit,
+        options?.fallbackGenre
+      ),
+    ]);
+    const seen = new Set(titleMatches.map((b) => b.id));
+    return [...titleMatches, ...combinedMatches.filter((b) => !seen.has(b.id))];
+  }
+
+  const titleMatches = await fetchNliQuery("title", trimmedQ, fetchLimit, options?.fallbackGenre);
   if (titleMatches.length >= 4) {
     return titleMatches;
   }
-  const anyMatches = await fetchNliQuery("any", query, fetchLimit, options?.fallbackGenre);
+  const anyMatches = await fetchNliQuery("any", trimmedQ, fetchLimit, options?.fallbackGenre);
   const seen = new Set(titleMatches.map((b) => b.id));
   return [...titleMatches, ...anyMatches.filter((b) => !seen.has(b.id))];
 }
@@ -703,16 +988,22 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
  */
 export async function searchExternalBooks(
   query: string,
-  options?: { newOnly?: boolean; limit?: number; source?: BookSearchSource }
+  options?: {
+    newOnly?: boolean;
+    limit?: number;
+    source?: BookSearchSource;
+    author?: string;
+  }
 ): Promise<Book[]> {
   const trimmed = query.trim();
-  if (!trimmed) return [];
+  const trimmedAuthor = (options?.author || "").trim();
+  if (!trimmed && !trimmedAuthor) return [];
   const limit = options?.limit ?? 12;
   const source = options?.source ?? "all";
 
   if (source === "local") return [];
 
-  const cacheKey = `${source}::${options?.newOnly ? "new" : "all"}::${trimmed.toLowerCase()}`;
+  const cacheKey = `${source}::${options?.newOnly ? "new" : "all"}::${trimmed.toLowerCase()}::${trimmedAuthor.toLowerCase()}`;
   const cached = externalSearchCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
     return cached.books.slice(0, limit);
@@ -720,13 +1011,21 @@ export async function searchExternalBooks(
 
   const [nliResults, olResults, gbResults] = await Promise.all([
     source === "all" || source === "nli"
-      ? searchNationalLibraryOfIsrael(trimmed, { limit })
+      ? searchNationalLibraryOfIsrael(trimmed, { limit, author: trimmedAuthor })
       : Promise.resolve([]),
     source === "all" || source === "open_library"
-      ? searchOpenLibrary(trimmed, { newOnly: options?.newOnly, limit })
+      ? searchOpenLibrary(trimmed, {
+          newOnly: options?.newOnly,
+          limit,
+          author: trimmedAuthor,
+        })
       : Promise.resolve([]),
     source === "all" || source === "google_books"
-      ? searchGoogleBooks(trimmed, { newOnly: options?.newOnly, limit })
+      ? searchGoogleBooks(trimmed, {
+          newOnly: options?.newOnly,
+          limit,
+          author: trimmedAuthor,
+        })
       : Promise.resolve([]),
   ]);
 
@@ -745,9 +1044,22 @@ export async function searchExternalBooks(
     }
   }
 
-  const results = Array.from(merged.values());
+  let results = Array.from(merged.values());
+
+  // When searching by author, filter out unrelated records that don't match the author (unless none match)
+  if (trimmedAuthor) {
+    const authorFiltered = results.filter((b) =>
+      matchesAuthorQuery(b.author, trimmedAuthor)
+    );
+    if (authorFiltered.length > 0) {
+      results = authorFiltered;
+    }
+  }
+
   results.sort(
-    (a, b) => scoreSearchRelevance(b, trimmed) - scoreSearchRelevance(a, trimmed)
+    (a, b) =>
+      scoreSearchRelevance(b, trimmed, trimmedAuthor) -
+      scoreSearchRelevance(a, trimmed, trimmedAuthor)
   );
 
   if (results.length > 0) {

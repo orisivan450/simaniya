@@ -15,6 +15,8 @@ import {
   RefreshCw,
   Database,
   ExternalLink,
+  User,
+  X,
 } from "lucide-react";
 
 type SearchSource = "all" | "local" | "nli" | "google_books" | "open_library";
@@ -58,11 +60,13 @@ export function DiscoverView({
   onSyncComplete,
 }: DiscoverViewProps) {
   const [query, setQuery] = useState("");
+  const [authorQuery, setAuthorQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SearchSource>("all");
   const [newOnly, setNewOnly] = useState(false);
   const [localResults, setLocalResults] = useState<Book[] | null>(null);
   const [externalResults, setExternalResults] = useState<Book[]>([]);
   const [correctedQuery, setCorrectedQuery] = useState<string | null>(null);
+  const [correctedAuthor, setCorrectedAuthor] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [importingId, setImportingId] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
@@ -71,15 +75,19 @@ export function DiscoverView({
   const [enriching, setEnriching] = useState(false);
   const [enrichedBook, setEnrichedBook] = useState<Book | null>(null);
 
+  const combinedSearchText = [query.trim(), authorQuery.trim()]
+    .filter(Boolean)
+    .join(" ");
+
   async function handleSmartEnrich() {
-    if (query.trim().length < 2) return;
+    if (combinedSearchText.length < 2) return;
     setEnriching(true);
     setEnrichedBook(null);
     try {
       const res = await fetch("/api/books/enrich", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: query.trim() }),
+        body: JSON.stringify({ query: combinedSearchText }),
       });
       const data = (await res.json()) as { book?: Book };
       if (res.ok && data.book) {
@@ -117,26 +125,30 @@ export function DiscoverView({
   async function runSearch(
     q: string,
     onlyNew: boolean,
-    src: SearchSource = sourceFilter
+    src: SearchSource = sourceFilter,
+    author: string = authorQuery
   ) {
     setSearching(true);
     setHasSearched(true);
     try {
-      const res = await fetch(
-        `/api/books/search?q=${encodeURIComponent(
-          q
-        )}&newOnly=${onlyNew}&source=${src}&external=${
-          src === "local" ? "false" : "true"
-        }`
-      );
+      const params = new URLSearchParams({
+        q,
+        author,
+        newOnly: String(onlyNew),
+        source: src,
+        external: src === "local" ? "false" : "true",
+      });
+      const res = await fetch(`/api/books/search?${params.toString()}`);
       const data = (await res.json()) as {
         local: Book[];
         external: Book[];
         correctedQuery?: string | null;
+        correctedAuthor?: string | null;
       };
       setLocalResults(data.local ?? []);
       setExternalResults(data.external ?? []);
       setCorrectedQuery(data.correctedQuery ?? null);
+      setCorrectedAuthor(data.correctedAuthor ?? null);
     } finally {
       setSearching(false);
     }
@@ -144,7 +156,7 @@ export function DiscoverView({
 
   function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
-    runSearch(query, newOnly);
+    runSearch(query, newOnly, sourceFilter, authorQuery);
   }
 
   async function handleImport(book: Book, status?: ShelfStatus) {
@@ -181,16 +193,48 @@ export function DiscoverView({
           </button>
         </div>
 
-        <form onSubmit={handleFormSubmit} className="flex flex-col sm:flex-row gap-2">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-stone-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="חפש שם ספר, סופר או נושא (למשל: Project Hail Mary, יובל נח הררי, מתח)..."
-              className="w-full rounded-xl border border-[#E8E2D9] bg-[#FAF8F5] pr-10 pl-3 py-2.5 text-sm focus:outline-none focus:border-amber-600 focus:bg-white"
-            />
+        <form onSubmit={handleFormSubmit} className="flex flex-col lg:flex-row gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
+            <div className="relative">
+              <Search className="w-4 h-4 text-stone-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="חפש שם ספר או נושא..."
+                className="w-full rounded-xl border border-[#E8E2D9] bg-[#FAF8F5] pr-10 pl-8 py-2.5 text-sm focus:outline-none focus:border-amber-600 focus:bg-white"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="נקה שם ספר"
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="relative">
+              <User className="w-4 h-4 text-stone-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={authorQuery}
+                onChange={(e) => setAuthorQuery(e.target.value)}
+                placeholder="מחבר (למשל: יובל נח הררי, אתגר קרת)..."
+                className="w-full rounded-xl border border-[#E8E2D9] bg-[#FAF8F5] pr-10 pl-8 py-2.5 text-sm focus:outline-none focus:border-amber-600 focus:bg-white"
+              />
+              {authorQuery && (
+                <button
+                  type="button"
+                  onClick={() => setAuthorQuery("")}
+                  aria-label="נקה מחבר"
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
           <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-[#E8E2D9] bg-[#FAF8F5] text-xs font-medium text-stone-700 cursor-pointer shrink-0">
             <input
@@ -230,8 +274,8 @@ export function DiscoverView({
                   type="button"
                   onClick={() => {
                     setSourceFilter(opt.id);
-                    if (query.trim().length >= 2 || hasSearched) {
-                      runSearch(query, newOnly, opt.id);
+                    if (combinedSearchText.length >= 2 || hasSearched) {
+                      runSearch(query, newOnly, opt.id, authorQuery);
                     }
                   }}
                   className={`px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer ${
@@ -246,7 +290,7 @@ export function DiscoverView({
             })}
           </div>
 
-          {query.trim().length >= 2 && (
+          {combinedSearchText.length >= 2 && (
             <button
               type="button"
               disabled={enriching}
@@ -315,17 +359,30 @@ export function DiscoverView({
           </div>
         )}
 
-        {correctedQuery && (
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2 text-xs text-amber-950">
+        {(correctedQuery || correctedAuthor) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2 text-xs text-amber-950">
             <span>
               תיקון כתיב אוטומטי: מציג תוצאות עבור{" "}
-              <strong className="underline">{correctedQuery}</strong>
+              {correctedQuery && (
+                <>
+                  הספר <strong className="underline">{correctedQuery}</strong>
+                </>
+              )}
+              {correctedQuery && correctedAuthor && " · "}
+              {correctedAuthor && (
+                <>
+                  המחבר <strong className="underline">{correctedAuthor}</strong>
+                </>
+              )}
             </span>
             <button
               type="button"
               onClick={() => {
-                setQuery(correctedQuery);
-                runSearch(correctedQuery, newOnly, sourceFilter);
+                const nextQ = correctedQuery ?? query;
+                const nextA = correctedAuthor ?? authorQuery;
+                if (correctedQuery) setQuery(correctedQuery);
+                if (correctedAuthor) setAuthorQuery(correctedAuthor);
+                runSearch(nextQ, newOnly, sourceFilter, nextA);
               }}
               className="text-xs font-bold text-amber-800 hover:underline cursor-pointer"
             >

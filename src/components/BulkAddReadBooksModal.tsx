@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   BookOpen,
   Bookmark,
+  User,
 } from "lucide-react";
 
 type SearchSource = "all" | "local" | "nli" | "google_books" | "open_library";
@@ -95,10 +96,12 @@ export function BulkAddReadBooksModal({
 }: BulkAddReadBooksModalProps) {
   const [targetShelf, setTargetShelf] = useState<ShelfStatus>(initialShelf);
   const [query, setQuery] = useState("");
+  const [authorQuery, setAuthorQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SearchSource>("all");
   const [localResults, setLocalResults] = useState<Book[]>([]);
   const [externalResults, setExternalResults] = useState<Book[]>([]);
   const [correctedQuery, setCorrectedQuery] = useState<string | null>(null);
+  const [correctedAuthor, setCorrectedAuthor] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
 
   const [ratingsById, setRatingsById] = useState<Record<string, number>>({});
@@ -108,8 +111,12 @@ export function BulkAddReadBooksModal({
   const [enrichedBook, setEnrichedBook] = useState<Book | null>(null);
   const [enrichError, setEnrichError] = useState<string | null>(null);
 
+  const combinedSearchText = [query.trim(), authorQuery.trim()]
+    .filter(Boolean)
+    .join(" ");
+
   async function handleSmartEnrich() {
-    if (query.trim().length < 2) return;
+    if (combinedSearchText.length < 2) return;
     setEnriching(true);
     setEnrichError(null);
     setEnrichedBook(null);
@@ -117,7 +124,7 @@ export function BulkAddReadBooksModal({
       const res = await fetch("/api/books/enrich", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: query.trim() }),
+        body: JSON.stringify({ query: combinedSearchText }),
       });
       const data = (await res.json()) as { book?: Book; error?: string };
       if (!res.ok || !data.book) {
@@ -144,6 +151,9 @@ export function BulkAddReadBooksModal({
     if (open) {
       setTargetShelf(initialShelf);
       setQuery("");
+      setAuthorQuery("");
+      setCorrectedQuery(null);
+      setCorrectedAuthor(null);
       setExternalResults([]);
       setAddedByBookId({});
       setEnrichedBook(null);
@@ -156,13 +166,16 @@ export function BulkAddReadBooksModal({
   useEffect(() => {
     if (!open) return;
     const trimmed = query.trim();
-    if (!trimmed) {
+    const trimmedAuthor = authorQuery.trim();
+    if (!trimmed && !trimmedAuthor) {
       setLocalResults(
         sourceFilter === "all" || sourceFilter === "local"
           ? localBooks.filter((b) => shelfStatusByBookId[b.id] !== targetShelf)
           : []
       );
       setExternalResults([]);
+      setCorrectedQuery(null);
+      setCorrectedAuthor(null);
       setSearching(false);
       return;
     }
@@ -173,12 +186,16 @@ export function BulkAddReadBooksModal({
     // 1. Instant local match right away (0ms) so UI never flickers
     if (sourceFilter === "all" || sourceFilter === "local") {
       const qLower = trimmed.toLowerCase();
-      const instantLocal = localBooks.filter(
-        (b) =>
-          shelfStatusByBookId[b.id] !== targetShelf &&
-          (b.title.toLowerCase().includes(qLower) ||
-            b.author.toLowerCase().includes(qLower))
-      );
+      const aLower = trimmedAuthor.toLowerCase();
+      const instantLocal = localBooks.filter((b) => {
+        if (shelfStatusByBookId[b.id] === targetShelf) return false;
+        const matchQ =
+          !qLower ||
+          b.title.toLowerCase().includes(qLower) ||
+          b.author.toLowerCase().includes(qLower);
+        const matchA = !aLower || b.author.toLowerCase().includes(aLower);
+        return matchQ && matchA;
+      });
       if (instantLocal.length > 0) {
         setLocalResults(instantLocal);
       }
@@ -186,20 +203,25 @@ export function BulkAddReadBooksModal({
       setLocalResults([]);
     }
 
-    // 2. Debounced full fuzzy + external API search (aborts stale requests automatically!)
+    // 2. Debounced full fuzzy + Hebrew spell-correction + external API search
+    const hasMinLength = trimmed.length >= 2 || trimmedAuthor.length >= 2;
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(
-          `/api/books/search?q=${encodeURIComponent(trimmed)}&source=${sourceFilter}&external=${
-            trimmed.length >= 2 && sourceFilter !== "local" ? "true" : "false"
-          }`,
-          { signal: controller.signal }
-        );
+        const params = new URLSearchParams({
+          q: trimmed,
+          author: trimmedAuthor,
+          source: sourceFilter,
+          external: hasMinLength && sourceFilter !== "local" ? "true" : "false",
+        });
+        const res = await fetch(`/api/books/search?${params.toString()}`, {
+          signal: controller.signal,
+        });
         if (!res.ok) return;
         const data = (await res.json()) as {
           local?: Book[];
           external?: Book[];
           correctedQuery?: string | null;
+          correctedAuthor?: string | null;
         };
         if (controller.signal.aborted) return;
         setLocalResults(
@@ -207,6 +229,7 @@ export function BulkAddReadBooksModal({
         );
         setExternalResults(data.external ?? []);
         setCorrectedQuery(data.correctedQuery ?? null);
+        setCorrectedAuthor(data.correctedAuthor ?? null);
       } catch (err) {
         if ((err as Error)?.name === "AbortError") return;
       } finally {
@@ -220,7 +243,7 @@ export function BulkAddReadBooksModal({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, sourceFilter, targetShelf, open, localBooks, shelfStatusByBookId]);
+  }, [query, authorQuery, sourceFilter, targetShelf, open, localBooks, shelfStatusByBookId]);
 
   if (!open) return null;
 
@@ -460,24 +483,68 @@ export function BulkAddReadBooksModal({
 
         {/* Search Controls */}
         <div className="p-4 border-b border-[#F0EBE3] bg-[#FAF8F5] space-y-2.5">
-          <div className="flex gap-2">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-stone-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="חפש כל ספר בעברית או באנגלית (מחפש אוטומטית גם במאגר 378,000+ ספרים בעברית)..."
-                className="w-full rounded-xl border border-[#E8E2D9] bg-white pr-10 pl-9 py-2.5 text-sm focus:outline-none focus:border-amber-600"
-              />
-              {searching && (
-                <Loader2 className="w-4 h-4 text-amber-700 animate-spin absolute left-3 top-1/2 -translate-y-1/2" />
-              )}
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
+              {/* Book Title Field */}
+              <div className="relative">
+                <Search className="w-4 h-4 text-stone-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="שם הספר (עברית או אנגלית)..."
+                  className="w-full rounded-xl border border-[#E8E2D9] bg-white pr-10 pl-8 py-2.5 text-sm focus:outline-none focus:border-amber-600"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => setQuery("")}
+                    aria-label="נקה שם ספר"
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Author Field (with Hebrew typo tolerance & spell-correction) */}
+              <div className="relative">
+                <User className="w-4 h-4 text-stone-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={authorQuery}
+                  onChange={(e) => setAuthorQuery(e.target.value)}
+                  placeholder="מחבר (למשל: דוד גרוסמן, אתגר קרת)..."
+                  className="w-full rounded-xl border border-[#E8E2D9] bg-white pr-10 pl-8 py-2.5 text-sm focus:outline-none focus:border-amber-600"
+                />
+                {searching ? (
+                  <Loader2 className="w-4 h-4 text-amber-700 animate-spin absolute left-2.5 top-1/2 -translate-y-1/2" />
+                ) : authorQuery ? (
+                  <button
+                    type="button"
+                    onClick={() => setAuthorQuery("")}
+                    aria-label="נקה מחבר"
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                ) : null}
+              </div>
             </div>
             <button
               type="button"
-              onClick={() => setShowCustom((s) => !s)}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900 hover:bg-amber-100 shrink-0 cursor-pointer"
+              onClick={() => {
+                setShowCustom((s) => {
+                  const next = !s;
+                  if (next) {
+                    if (!customTitle && query.trim()) setCustomTitle(query.trim());
+                    if (!customAuthor && authorQuery.trim())
+                      setCustomAuthor(authorQuery.trim());
+                  }
+                  return next;
+                });
+              }}
+              className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900 hover:bg-amber-100 shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               הוסף ידנית
@@ -509,7 +576,7 @@ export function BulkAddReadBooksModal({
               })}
             </div>
 
-            {query.trim().length >= 2 && (
+            {combinedSearchText.length >= 2 && (
               <button
                 type="button"
                 disabled={enriching}
@@ -526,15 +593,28 @@ export function BulkAddReadBooksModal({
             )}
           </div>
 
-          {correctedQuery && (
-            <div className="flex items-center justify-between gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-1.5 text-xs text-amber-950">
+          {(correctedQuery || correctedAuthor) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-1.5 text-xs text-amber-950">
               <span>
                 תיקון כתיב אוטומטי: מציג תוצאות עבור{" "}
-                <strong className="underline">{correctedQuery}</strong>
+                {correctedQuery && (
+                  <>
+                    הספר <strong className="underline">{correctedQuery}</strong>
+                  </>
+                )}
+                {correctedQuery && correctedAuthor && " · "}
+                {correctedAuthor && (
+                  <>
+                    המחבר <strong className="underline">{correctedAuthor}</strong>
+                  </>
+                )}
               </span>
               <button
                 type="button"
-                onClick={() => setQuery(correctedQuery)}
+                onClick={() => {
+                  if (correctedQuery) setQuery(correctedQuery);
+                  if (correctedAuthor) setAuthorQuery(correctedAuthor);
+                }}
                 className="text-[11px] font-bold text-amber-800 hover:underline cursor-pointer"
               >
                 החלף חיפוש
